@@ -12,19 +12,16 @@ type Host = HTMLElement & { [key]?: ClipState };
 function refresh(host: Host, state: ClipState) {
   const win = host.ownerDocument.defaultView!;
   win.cancelAnimationFrame(state.frame);
-  if (!state.read || !state.images.size) {
-    for (const [image, previous] of state.images) {
-      if (previous) image.style.removeProperty('clip-path');
-      state.images.set(image, '');
-    }
-    if (!state.read && !state.images.size) delete host[key];
+  if (!state.images.size) {
+    if (!state.read) delete host[key];
     return;
   }
-  state.frame = win.requestAnimationFrame(() => refresh(host, state));
-  const area = state.read();
+  if (state.read) state.frame = win.requestAnimationFrame(() => refresh(host, state));
+  const area = state.read?.();
+  const hasArea = area && [area.x, area.y, area.width, area.height].every(Number.isFinite);
   for (const [image, previous] of state.images) {
     let inset = '';
-    if (area && [area.x, area.y, area.width, area.height].every(Number.isFinite)) {
+    if (hasArea) {
       const box = image.getBoundingClientRect();
       const percent = (outside: number, size: number) => Math.min(100, Math.max(0, (100 * outside) / size));
       if (!box.width || !box.height || area.width <= 0 || area.height <= 0) inset = 'inset(100%)';

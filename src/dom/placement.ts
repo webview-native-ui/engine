@@ -79,32 +79,33 @@ export function measureProjectionFrame(
   return { frame, clip, visible };
 }
 
-/** Observe author attributes that can change visibility or clipping without moving the host. */
-export function observeProjectionStyles(elements: Iterable<HTMLElement>, changed: () => void): MutationObserver {
+/** Watch a set of hosts. Only DOM scroll forwards its event, so native scrollers can keep ownership of motion. */
+export function observeProjectionLayout(win: Window, elements: Iterable<HTMLElement>, changed: (scroll?: Event) => void): () => void {
+  const viewport = win.visualViewport;
+  const invalidate = () => changed();
   const observer = new MutationObserver((records) => {
-    if (records.some((record) => !record.attributeName?.startsWith('data-native-ui-'))) changed();
+    if (records.some((record) => !record.attributeName?.startsWith('data-native-ui-'))) invalidate();
   });
   const observed = new Set<HTMLElement>();
+  const roots = new Set<Window | ShadowRoot>([win]);
   for (const element of elements) {
-    for (const ancestor of [element, ...projectionAncestors(element)]) {
-      if (!observed.has(ancestor)) {
-        observed.add(ancestor);
-        observer.observe(ancestor, { attributes: true });
-      }
+    for (const node of [element, ...projectionAncestors(element)]) {
+      if (observed.has(node)) continue;
+      observed.add(node);
+      observer.observe(node, { attributes: true });
+      // Scroll events inside a shadow tree do not reach the window.
+      const root = node.getRootNode();
+      if (root instanceof ShadowRoot) roots.add(root);
     }
   }
-  return observer;
-}
-
-/** Invalidate viewport-relative clips when the layout or visual viewport moves or resizes. */
-export function observeProjectionViewport(win: Window, changed: () => void): () => void {
-  const viewport = win.visualViewport;
-  // A visual viewport pan changes the clip even when native scrolling owns the content position.
-  const invalidate = () => changed();
+  const onScroll = (event: Event) => changed(event);
+  for (const root of roots) root.addEventListener('scroll', onScroll, true);
   win.addEventListener('resize', invalidate);
   viewport?.addEventListener('resize', invalidate);
   viewport?.addEventListener('scroll', invalidate);
   return () => {
+    observer.disconnect();
+    for (const root of roots) root.removeEventListener('scroll', onScroll, true);
     win.removeEventListener('resize', invalidate);
     viewport?.removeEventListener('resize', invalidate);
     viewport?.removeEventListener('scroll', invalidate);

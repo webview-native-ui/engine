@@ -147,11 +147,11 @@ Measure the DOM host with `measureProjectionFrame(element)`. The returned frame
 and clip use viewport CSS pixels and account for scaled, axis-aligned overflow
 ancestors, including slots and shadow hosts. A renderer that owns native scrolling
 can pass `scrollOwner` and translate the result into that container's coordinates.
-Use `observeProjectionViewport(window, update)` for layout viewport resize and
-visual viewport resize or pan, including pinch zoom. Call the returned function
-on teardown. Use `observeProjectionStyles(elements, update)` alongside element scroll and resize events
-to remeasure when an author attribute changes. Disconnect it on teardown and
-rebind when the host or its ancestors change.
+Use `observeProjectionLayout(window, hosts, update)` for author attribute changes,
+scrolls in the document and shadow trees, and viewport resize or pan. Only DOM
+scroll passes its event to `update`. Observe element sizes with `ResizeObserver`
+as needed. Call the returned function on teardown or before rebinding a changed
+set of hosts or ancestors.
 
 If the app supplies a viewport clip, pass the same callback to
 `bindSnapshotVisibleArea(element, visibleArea)` and pass its current result to `measureProjectionFrame` as `visibleArea`.

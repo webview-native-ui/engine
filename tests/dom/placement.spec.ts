@@ -16,7 +16,7 @@ test('scaled overflow, native scrolling and visibility follow a slotted host', a
       .outputFiles[0].text,
   });
   const result = await page.evaluate(async () => {
-    const { measureProjectionFrame, observeProjectionStyles } = (window as unknown as { placement: typeof placement }).placement;
+    const { measureProjectionFrame, observeProjectionLayout } = (window as unknown as { placement: typeof placement }).placement;
     const shell = document.querySelector<HTMLElement>('#shell')!;
     const ad = document.querySelector<HTMLElement>('#ad')!;
     const root = shell.attachShadow({ mode: 'open' });
@@ -26,7 +26,12 @@ test('scaled overflow, native scrolling and visibility follow a slotted host', a
     const owned = measureProjectionFrame(ad, { scrollOwner: scroller });
     const area = measureProjectionFrame(ad, { visibleArea: { x: 3, y: 3, width: 10, height: 10 } });
     let changes = 0;
-    const observer = observeProjectionStyles([ad], () => changes++);
+    let scrolls = 0;
+    const stop = observeProjectionLayout(window, [ad], (event) => {
+      if (event?.target === scroller) scrolls++;
+      else changes++;
+    });
+    scroller.dispatchEvent(new Event('scroll'));
     ad.setAttribute('data-native-ui-snapshot-source', '');
     await Promise.resolve();
     const internalChanges = changes;
@@ -35,17 +40,29 @@ test('scaled overflow, native scrolling and visibility follow a slotted host', a
     const hidden = measureProjectionFrame(ad).visible;
     shell.removeAttribute('data-closed');
     await Promise.resolve();
-    observer.disconnect();
+    stop();
+    scroller.dispatchEvent(new Event('scroll'));
     shell.style.opacity = '0';
     const transparent = measureProjectionFrame(ad, { scrollOwner: scroller }).visible;
     shell.style.removeProperty('opacity');
-    return { initial, owned, area: area.clip, internalChanges, changes, hidden, transparent, restored: measureProjectionFrame(ad).visible };
+    return {
+      initial,
+      owned,
+      area: area.clip,
+      scrolls,
+      internalChanges,
+      changes,
+      hidden,
+      transparent,
+      restored: measureProjectionFrame(ad).visible,
+    };
   });
   const frame = { x: 2, y: 2, width: 200, height: 20 };
   expect(result).toEqual({
     initial: { frame, clip: { ...frame, width: 46 }, visible: true },
     owned: { frame, clip: frame, visible: true },
     area: { x: 3, y: 3, width: 10, height: 10 },
+    scrolls: 1,
     internalChanges: 0,
     changes: 2,
     hidden: false,
@@ -64,27 +81,27 @@ test('pinch zoom remeasures an unchanged host and teardown releases viewport lis
       .outputFiles[0].text,
   });
   await page.evaluate(() => {
-    const { measureProjectionFrame, observeProjectionViewport } = (window as unknown as { placement: typeof placement }).placement;
+    const { measureProjectionFrame, observeProjectionLayout } = (window as unknown as { placement: typeof placement }).placement;
     const host = document.querySelector('div')!;
-    const stop = observeProjectionViewport(window, () => {
-      host.dataset.width = String(measureProjectionFrame(host).clip.width);
+    const stop = observeProjectionLayout(window, [host], () => {
+      host.textContent = String(measureProjectionFrame(host).clip.width);
     });
     host.addEventListener('stop', stop, { once: true });
   });
   const session = await context.newCDPSession(page);
   await session.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
-  await expect(page.locator('div')).toHaveAttribute('data-width', '400');
+  await expect(page.locator('div')).toHaveText('400');
   const widths = await page.evaluate(() => {
     const host = document.querySelector('div')!;
-    host.removeAttribute('data-width');
+    host.textContent = '';
     window.visualViewport!.dispatchEvent(new Event('scroll'));
-    const pan = host.dataset.width;
+    const pan = host.textContent;
     host.dispatchEvent(new Event('stop'));
-    host.removeAttribute('data-width');
+    host.textContent = '';
     window.visualViewport!.dispatchEvent(new Event('scroll'));
     window.visualViewport!.dispatchEvent(new Event('resize'));
     window.dispatchEvent(new Event('resize'));
-    return [pan, host.dataset.width];
+    return [pan, host.textContent];
   });
-  expect(widths).toEqual(['400', undefined]);
+  expect(widths).toEqual(['400', '']);
 });
