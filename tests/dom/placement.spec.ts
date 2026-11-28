@@ -53,3 +53,38 @@ test('scaled overflow, native scrolling and visibility follow a slotted host', a
     restored: true,
   });
 });
+
+test('pinch zoom remeasures an unchanged host and teardown releases viewport listeners', async ({ page, context }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.setContent(
+    '<meta name="viewport" content="width=device-width"><style>* { margin: 0 }</style><div style="width:800px;height:600px"></div>',
+  );
+  await page.addScriptTag({
+    content: buildSync({ entryPoints: ['src/dom/placement.ts'], bundle: true, format: 'iife', globalName: 'placement', write: false })
+      .outputFiles[0].text,
+  });
+  await page.evaluate(() => {
+    const { measureProjectionFrame, observeProjectionViewport } = (window as unknown as { placement: typeof placement }).placement;
+    const host = document.querySelector('div')!;
+    const stop = observeProjectionViewport(window, () => {
+      host.dataset.width = String(measureProjectionFrame(host).clip.width);
+    });
+    host.addEventListener('stop', stop, { once: true });
+  });
+  const session = await context.newCDPSession(page);
+  await session.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  await expect(page.locator('div')).toHaveAttribute('data-width', '400');
+  const widths = await page.evaluate(() => {
+    const host = document.querySelector('div')!;
+    host.removeAttribute('data-width');
+    window.visualViewport!.dispatchEvent(new Event('scroll'));
+    const pan = host.dataset.width;
+    host.dispatchEvent(new Event('stop'));
+    host.removeAttribute('data-width');
+    window.visualViewport!.dispatchEvent(new Event('scroll'));
+    window.visualViewport!.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    return [pan, host.dataset.width];
+  });
+  expect(widths).toEqual(['400', undefined]);
+});

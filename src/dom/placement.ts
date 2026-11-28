@@ -95,3 +95,18 @@ export function observeProjectionStyles(elements: Iterable<HTMLElement>, changed
   }
   return observer;
 }
+
+/** Invalidate viewport-relative clips when the layout or visual viewport moves or resizes. */
+export function observeProjectionViewport(win: Window, changed: () => void): () => void {
+  const viewport = win.visualViewport;
+  // A visual viewport pan changes the clip even when native scrolling owns the content position.
+  const invalidate = () => changed();
+  win.addEventListener('resize', invalidate);
+  viewport?.addEventListener('resize', invalidate);
+  viewport?.addEventListener('scroll', invalidate);
+  return () => {
+    win.removeEventListener('resize', invalidate);
+    viewport?.removeEventListener('resize', invalidate);
+    viewport?.removeEventListener('scroll', invalidate);
+  };
+}
