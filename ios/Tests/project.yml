@@ -86,7 +86,7 @@ schemes:
     test:
       targets:
         - name: WebViewNativeUIEngineTests
-          selectedTests: [NativeUIProjectionTests, NativeUIScrollTrackerTests]
+          selectedTests: [DocumentObservationTests, NativeUIProjectionTests, NativeUIScrollTrackerTests]
         - name: WebViewNativeUIControlsTests
           selectedTests:
             - NativeUISnapshotTests/testNativePopoverClosureNotifiesWebBeforeReopening()

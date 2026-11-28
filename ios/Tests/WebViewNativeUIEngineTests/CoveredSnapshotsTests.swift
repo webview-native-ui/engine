@@ -747,6 +747,7 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         let backCapture = await capture("back")
         let background = try XCTUnwrap(backCapture["token"] as? String)
         XCTAssertTrue(snapshots.cover(background, in: view, views: []))
+        snapshots.retireCopy(background)
         let modalCapture = await capture("modal")
         let foreground = try XCTUnwrap(modalCapture["token"] as? String)
         XCTAssertTrue(snapshots.cover(foreground, in: view, views: [], transient: true))
