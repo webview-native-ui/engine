@@ -1,7 +1,6 @@
 package io.github.webview_native_ui.engine
 
 import android.content.Intent
-import android.graphics.RectF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -28,7 +27,7 @@ class NativeUIScrollHostingTest {
 
     private lateinit var activity: EngineTestActivity
     private lateinit var button: Button
-    private lateinit var clipped: NativeUIClippedView
+    private lateinit var clipped: NativeUIScrollHosting
     private var projection: NativeUIProjection? = null
     private var firstWebMove: (() -> Unit)? = null
     private var softwareDraws = 0
@@ -59,6 +58,16 @@ class NativeUIScrollHostingTest {
         assertTrue("JavaScript response: $expression", done.await(5, TimeUnit.SECONDS))
         return result
     }
+
+    private fun frame(x: Float, y: Float, width: Float, height: Float) =
+        NativeUIPixelFrame.fromCss(
+            JSONObject()
+                .put("x", x.toDouble())
+                .put("y", y.toDouble())
+                .put("width", width.toDouble())
+                .put("height", height.toDouble()),
+            scale,
+        )!!
 
     private fun load(kind: String = "overflow") {
         activity =
@@ -121,12 +130,11 @@ class NativeUIScrollHostingTest {
                             true
                         }
                     }
-            val host = NativeUIScrollHosting(activity.web, button)
-            clipped = NativeUIClippedView(host)
+            clipped = NativeUIScrollHosting(activity.web, button)
             activity.root.addView(clipped, FrameLayout.LayoutParams(1, 1))
             clipped.place(
-                RectF(20 * scale, 80 * scale, (20 + (cssWidth - 40) / 2) * scale, 580 * scale),
-                RectF(20 * scale, 80 * scale, (cssWidth - 20) * scale, 580 * scale),
+                frame(20f, 80f, (cssWidth - 40) / 2, 500f),
+                frame(20f, 80f, cssWidth - 40, 500f),
             )
             activity.web.setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_MOVE) {
@@ -270,8 +278,8 @@ class NativeUIScrollHostingTest {
         main {
             button.setBackgroundColor(android.graphics.Color.RED)
             clipped.place(
-                RectF(20 * scale, 80 * scale, (20 + (cssWidth - 40) / 2) * scale, 330 * scale),
-                RectF(20 * scale, 80 * scale, (cssWidth - 20) * scale, 580 * scale),
+                frame(20f, 80f, (cssWidth - 40) / 2, 250f),
+                frame(20f, 80f, cssWidth - 40, 500f),
             )
             activity.web.webViewClient =
                 object : WebViewClient() {
@@ -300,16 +308,10 @@ class NativeUIScrollHostingTest {
                         captureMode = NativeUIProjection.CaptureMode.VIEW,
                         updatePlacement = { value ->
                             val clip = value.getJSONObject("clip")
-                            fun rect(raw: JSONObject) =
-                                RectF(
-                                    (raw.getDouble("x") * scale).toFloat(),
-                                    (raw.getDouble("y") * scale).toFloat(),
-                                    ((raw.getDouble("x") + raw.getDouble("width")) * scale)
-                                        .toFloat(),
-                                    ((raw.getDouble("y") + raw.getDouble("height")) * scale)
-                                        .toFloat(),
-                                )
-                            clipped.place(rect(value), rect(clip))
+                            clipped.place(
+                                NativeUIPixelFrame.fromCss(value, scale)!!,
+                                NativeUIPixelFrame.fromCss(clip, scale)!!,
+                            )
                         },
                         view = { button },
                     )
@@ -453,6 +455,20 @@ class NativeUIScrollHostingTest {
             if (!clicked) Thread.sleep(10)
         }
         assertTrue(clicked)
+    }
+
+    @Test
+    fun onlyTheVisiblePartOfThePhotoReceivesSdkTaps() {
+        load()
+        main {
+            clipped.place(frame(20f, 80f, cssWidth / 2, 500f), frame(20f, 200f, cssWidth / 2, 200f))
+        }
+        instrumentation.waitForIdleSync()
+        touch(true, y = 120f)
+        touch(true, y = 300f)
+        instrumentation.waitForIdleSync()
+        main { assertEquals(1, taps) }
+        assertEquals("1", js("webClicks"))
     }
 
     @Test

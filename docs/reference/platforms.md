@@ -153,6 +153,16 @@ on teardown. Use `observeProjectionStyles(elements, update)` alongside element s
 to remeasure when an author attribute changes. Disconnect it on teardown and
 rebind when the host or its ancestors change.
 
+If the app supplies a viewport clip, pass the same callback to
+`bindSnapshotVisibleArea(element, visibleArea)` and pass its current result to `measureProjectionFrame` as `visibleArea`.
+The Engine clips each snapshot image in viewport coordinates while it moves.
+Release the binding when the plugin detaches the host.
+
+On Android, `NativeUIPixelFrame.fromCss(rect, density)` validates and rounds
+bridge rectangle components to device pixels. It accepts empty clips and returns
+null for malformed values. For fixed-size SDK views, `NativeUIScrollHosting.place`
+applies the same clipping geometry as `NativeUIClippedView.place` while preserving SDK taps and WebView drags.
+
 On iOS, retain a `NativeUIDocumentObservation(webView:onReplacement:)` when
 the first document-bound session starts. Its closure runs at the start of the
 next main document in that WebView, including a reload after WebContent process

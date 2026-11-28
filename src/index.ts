@@ -9,6 +9,8 @@ export type { ProjectionEvents, ProjectionDestination } from './projection/event
 export { getOverlayCoordinator, usesOverlayBackdrop, type OverlayChange, type OverlayOptions } from './dom/overlays.js';
 export { getUnprojectedVisibility } from './dom/visibility.js';
 
+export { bindSnapshotVisibleArea } from './projection/visible-area.js';
+
 export { bindProjectionPlacement, type ProjectionPlacementBinding } from './projection/placement.js';
 
 export { createWebProjectionSurfaces } from './projection/surfaces.js';

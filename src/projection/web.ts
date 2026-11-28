@@ -9,6 +9,7 @@ import type {
 import type { WebProjectionScope } from './scope.js';
 import { bounded, boundedListener } from '../native/bridge.js';
 import { bindProjectionEvents, type ProjectionEvents, type ProjectionDestination } from './events.js';
+import { attachSnapshotClip } from './visible-area.js';
 import { createSnapshotStyles, imageMarker } from './styles.js';
 import { sourcesForCapture } from './capture-parts.js';
 import { getProjectionPause } from './pause.js';
@@ -560,7 +561,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     resetPresentation();
     for (const element of offsets.keys()) element.style.setProperty('opacity', '0', 'important');
     unparkImages();
-    offsets.clear();
+    clearOffsets();
     clearPrepared();
     handoff = undefined;
     rendered.forEach(clearTarget);
@@ -620,6 +621,11 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   };
   const preparedKeys = new Map<HTMLElement, string>();
   const offsets = new Map<HTMLImageElement, { target: HTMLElement; frame: Frame; scale?: { x: number; y: number } }>();
+  const releaseClips: (() => void)[] = [];
+  const clearOffsets = () => {
+    for (const release of releaseClips.splice(0)) release();
+    offsets.clear();
+  };
   const parked = new Map<HTMLImageElement, { parent: Node; next: ChildNode | null }>();
   const parkImages = (image: Prepared, frames: Frame[]) => {
     const layer = callbacks.imageSurface;
@@ -709,7 +715,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       }),
     );
     preparedKeys.clear();
-    offsets.clear();
+    clearOffsets();
     rendered.forEach(clearTarget);
     rendered.clear();
     for (const target of new Set(targets)) {
@@ -764,6 +770,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     }
     image.parents = image.scopes.map((scope) => scope.element.parentNode);
     updateOffsets();
+    for (const [element, { target }] of offsets) releaseClips.push(attachSnapshotClip(target, element));
     return true;
   };
 

@@ -17,6 +17,19 @@ import org.junit.Test
 
 class NativeUIEngineTest {
     @Test
+    fun cssFramesRoundDimensionsAndRejectUnsafeCoordinates() {
+        val rect = JSONObject("""{"x":-2.5,"y":3.2,"width":3.5,"height":0}""")
+        val pixels = NativeUIPixelFrame.fromCss(rect, 2f)!!
+        assertEquals(RectF(5f, 16f, 12f, 16f), pixels.bounds(10f, 10f))
+        assertNull(NativeUIPixelFrame.fromCss(rect, Float.NaN))
+        assertNull(NativeUIPixelFrame.fromCss(rect.put("width", -1), 2f))
+        assertNull(NativeUIPixelFrame.fromCss(rect.put("width", Int.MAX_VALUE), 2f))
+        assertNull(NativeUIPixelFrame.fromCss(rect.put("width", "12"), 2f))
+        rect.remove("width")
+        assertNull(NativeUIPixelFrame.fromCss(rect, 2f))
+    }
+
+    @Test
     fun configuredOriginsExcludeNavigationDestinations() {
         val config =
             JSONObject(

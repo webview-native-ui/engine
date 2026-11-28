@@ -36,6 +36,7 @@ const prepare = async (
     captureDelayMs,
     transient = false,
     webSurface = false,
+    opaqueUnderlay = false,
   }: {
     shadow?: boolean;
     proxy?: boolean;
@@ -44,6 +45,7 @@ const prepare = async (
     captureDelayMs?: number;
     transient?: boolean;
     webSurface?: boolean;
+    opaqueUnderlay?: boolean;
   } = {},
 ) => {
   await boot(page);
@@ -55,7 +57,7 @@ const prepare = async (
       (window as any).sourceRoot = host.shadowRoot;
     });
   await page.evaluate(
-    async ({ proxy, shared, events, captureDelayMs, transient, webSurface }) => {
+    async ({ proxy, shared, events, captureDelayMs, transient, webSurface, opaqueUnderlay }) => {
       const w = window as any,
         source = (w.sourceRoot ?? document).querySelector('#source') as HTMLElement,
         owner = (w.sourceRoot ?? document).querySelector('#scroll') as HTMLElement;
@@ -132,6 +134,7 @@ const prepare = async (
           captureDelayMs,
           transient,
           imageSurface: webSurface ? document.body : undefined,
+          opaqueUnderlay,
           wake() {
             w.onWake?.();
           },
@@ -152,7 +155,7 @@ const prepare = async (
       );
       w.manager.consider(1, [w.source]);
     },
-    { proxy, shared, events, captureDelayMs, transient, webSurface },
+    { proxy, shared, events, captureDelayMs, transient, webSurface, opaqueUnderlay },
   );
   await expect(page.locator(shared ? '#projection-host' : proxy ? '#proxy' : '#source')).toHaveAttribute('data-native-ui-snapshot', /.+/);
 };
@@ -2218,4 +2221,61 @@ for (const reused of [false, true])
     expect(await page.evaluate(() => (window as any).decodes)).toBe(reused ? 2 : 3);
     await expect(page.locator('img[data-native-ui-projection-image]')).toHaveAttribute('src', /blue/);
     await destroyProjection(page);
+  });
+
+for (const opaqueUnderlay of [false, true])
+  test(`visibleArea follows scrolling, scale and rebinding (opaque underlay: ${opaqueUnderlay})`, async ({ page }) => {
+    await prepare(page, { opaqueUnderlay });
+    await page.evaluate((opaqueUnderlay) => {
+      const w = window as any;
+      const host = w.scope.element as HTMLElement;
+      host.style.transformOrigin = 'top left';
+      host.style.transform = 'scale(.5)';
+      if (!opaqueUnderlay) w.manager.begin();
+    }, opaqueUnderlay);
+    const image = page.locator('img[data-native-ui-projection-image]');
+    await expect(image).toHaveCSS('opacity', '1');
+    const box = (await image.boundingBox())!;
+    const left = { x: Math.ceil(box.x + 2), y: Math.ceil(box.y + 2), width: 2, height: 2 };
+    const red = await page.screenshot({ clip: left });
+    await page.evaluate(() => {
+      const w = window as any;
+      const img = document.querySelector('img[data-native-ui-projection-image]')!;
+      const box = img.getBoundingClientRect();
+      w.area = { x: box.x + box.width / 2, y: box.y, width: box.width, height: box.height };
+      w.releaseClip = w.engine.bindSnapshotVisibleArea(w.scope.element, () => w.area);
+    });
+    await expect(image).toHaveCSS('clip-path', 'inset(0% 0% 0% 50%)');
+    expect(await page.screenshot({ clip: left })).not.toEqual(red);
+    await expect(page.locator('#source')).toHaveCSS('clip-path', 'none');
+    await page.evaluate(() => {
+      document.querySelector('#scroll')!.scrollTop += 6;
+    });
+    await expect.poll(() => image.evaluate((img) => parseFloat(getComputedStyle(img).clipPath.slice(6)))).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.releaseNext = w.engine.bindSnapshotVisibleArea(w.scope.element, () => ({ x: 0, y: 0, width: 0, height: 0 }));
+      w.releaseClip();
+    });
+    await expect(image).toHaveCSS('clip-path', 'inset(100%)');
+    await page.evaluate(() => (window as any).releaseNext());
+    await expect(image).toHaveCSS('clip-path', 'none');
+    await page.evaluate(() => {
+      const w = window as any;
+      w.reads = 0;
+      w.release = w.engine.bindSnapshotVisibleArea(w.scope.element, () => {
+        ++w.reads;
+        return undefined;
+      });
+    });
+    await destroyProjection(page);
+    const counts = await page.evaluate(async () => {
+      const w = window as any;
+      const atDestroy = w.reads;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      w.release();
+      return [atDestroy, w.reads];
+    });
+    expect(counts[0]).toBeGreaterThan(0);
+    expect(counts[1]).toBe(counts[0]);
   });
