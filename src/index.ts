@@ -1,5 +1,6 @@
 export * from './types.js';
 export * from './dom/geometry.js';
+export * from './dom/placement.js';
 export * from './dom/scroll-placement.js';
 export { createWebProjectionScope, type WebProjectionScope } from './projection/scope.js';
 export * from './projection/web.js';
