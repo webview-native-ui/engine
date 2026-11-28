@@ -156,6 +156,7 @@ set of hosts or ancestors.
 If the app supplies a viewport clip, pass the same callback to
 `bindSnapshotVisibleArea(element, visibleArea)` and pass its current result to `measureProjectionFrame` as `visibleArea`.
 The Engine clips each snapshot image in viewport coordinates while it moves.
+If the callback throws, the image stays clipped to an empty area until a later read succeeds.
 Release the binding when the plugin detaches the host.
 
 On Android, `NativeUIPixelFrame.fromCss(rect, density)` validates and rounds

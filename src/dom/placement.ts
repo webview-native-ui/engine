@@ -56,6 +56,23 @@ export function measureProjectionFrame(
     const clipsX = /^(hidden|scroll|auto|clip)$/.test(style.overflowX || style.overflow);
     const clipsY = /^(hidden|scroll|auto|clip)$/.test(style.overflowY || style.overflow);
     if ((!clipsX && !clipsY) || style.display === 'contents') continue;
+    // Root overflow clips at the viewport, which was intersected above.
+    const doc = element.ownerDocument;
+    if (parent === doc.documentElement) continue;
+    if (parent === doc.body && parent.parentElement === doc.documentElement) {
+      const rootStyle = win.getComputedStyle(doc.documentElement);
+      if (
+        rootStyle.overflowX === 'visible' &&
+        rootStyle.overflowY === 'visible' &&
+        [rootStyle, style].every(
+          (value) =>
+            value.contain === 'none' &&
+            (!value.containerType || value.containerType === 'normal') &&
+            (!value.contentVisibility || value.contentVisibility === 'visible'),
+        )
+      )
+        continue;
+    }
     const rect = parent.getBoundingClientRect();
     const scaleX = parent.offsetWidth ? rect.width / parent.offsetWidth : 1;
     const scaleY = parent.offsetHeight ? rect.height / parent.offsetHeight : 1;

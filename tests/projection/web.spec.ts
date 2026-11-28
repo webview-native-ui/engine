@@ -2310,3 +2310,19 @@ test('an opaque underlay follows scrolling, scale and visible area rebinding', a
   expect(counts[0]).toBeGreaterThan(0);
   expect(counts[1]).toBe(counts[0]);
 });
+
+test('a failing visible area callback hides the image and leaves the binding disposable', async ({ page }) => {
+  await prepare(page, { opaqueUnderlay: true });
+  await page.evaluate(() => {
+    const w = window as any;
+    w.releaseArea = w.engine.bindSnapshotVisibleArea(w.scope.element, () => {
+      if (!w.areaReady) throw new Error('Header has not mounted');
+    });
+  });
+  const image = page.locator('img[data-native-ui-projection-image]');
+  await expect(image).toHaveCSS('clip-path', 'inset(100%)');
+  await page.evaluate(() => ((window as any).areaReady = true));
+  await expect(image).toHaveCSS('clip-path', 'none');
+  await page.evaluate(() => (window as any).releaseArea());
+  await destroyProjection(page);
+});

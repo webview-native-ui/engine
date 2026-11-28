@@ -105,3 +105,40 @@ test('pinch zoom remeasures an unchanged host and teardown releases viewport lis
   });
   expect(widths).toEqual(['400', '']);
 });
+
+test('viewport overflow stays fixed during document scroll and an independently scrolling body still clips', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 500 });
+  await page.setContent(`<!doctype html><style>
+    html, body { height: 100%; margin: 0 }
+    #slot { width: 100px; height: 80px }
+    .spacer { height: 1000px }
+  </style><div class="spacer"></div><div id="slot"></div><div class="spacer"></div>`);
+  await page.addScriptTag({
+    content: buildSync({ entryPoints: ['src/dom/placement.ts'], bundle: true, format: 'iife', globalName: 'placement', write: false })
+      .outputFiles[0].text,
+  });
+  const results = await page.evaluate(() => {
+    const { measureProjectionFrame } = (window as unknown as { placement: typeof placement }).placement;
+    const host = document.getElementById('slot')!;
+    const root = document.documentElement;
+    const body = document.body;
+    root.style.overflowY = 'auto';
+    window.scrollTo(0, 800);
+    const htmlOverflow = measureProjectionFrame(host);
+    root.style.overflowY = 'visible';
+    body.style.overflowY = 'auto';
+    window.scrollTo(0, 800);
+    const bodyOverflow = measureProjectionFrame(host);
+    window.scrollTo(0, 0);
+    root.style.overflowY = 'auto';
+    body.style.height = '240px';
+    body.scrollTop = 800;
+    return [htmlOverflow, bodyOverflow, measureProjectionFrame(host)];
+  });
+  const frame = { x: 0, y: 200, width: 100, height: 80 };
+  expect(results).toEqual([
+    { frame, clip: frame, visible: true },
+    { frame, clip: frame, visible: true },
+    { frame, clip: { ...frame, height: 40 }, visible: true },
+  ]);
+});

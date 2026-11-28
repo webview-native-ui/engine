@@ -46,7 +46,14 @@ function refresh(host: Host, state: ClipState) {
 export function bindSnapshotVisibleArea(element: HTMLElement, read: () => Frame | undefined): () => void {
   const host = element as Host;
   const state: ClipState = (host[key] ??= { images: new Map(), frame: 0 });
-  const provider = () => read();
+  const provider = () => {
+    try {
+      return read();
+    } catch {
+      // A transient app layout failure must not reveal pixels outside its requested area.
+      return { x: 0, y: 0, width: 0, height: 0 };
+    }
+  };
   state.read = provider;
   refresh(host, state);
   return () => {
