@@ -140,3 +140,38 @@ Prepared images stay in the app's private temporary storage. iOS uses `FileManag
 `Capacitor.convertFileSrc` maps the returned file URL to the existing WebView local server. It grants no filesystem permission and does not upload the image. If the application sets a Content Security Policy, its `img-src` must allow the local app origin used by that URL; do not enable broad `file:` access or unrelated WebView file-access settings.
 
 `release(token)` and owner teardown remove owned snapshot files. Abrupt process termination can leave temporary images until the operating system clears the cache or the app is uninstalled; immediate deletion after a crash is not guaranteed. Keep this storage private and treat it as disposable, not persistent application data.
+
+## Document-bound SDK views
+
+Measure the DOM host with `measureProjectionFrame(element)`. The returned frame
+and clip use viewport CSS pixels and account for scaled, axis-aligned overflow
+ancestors, including slots and shadow hosts. A renderer that owns native scrolling
+can pass `scrollOwner` and translate the result into that container's coordinates.
+Use `observeProjectionLayout(window, hosts, update)` for author attribute changes,
+scrolls in the document and shadow trees, and viewport resize or pan. Only DOM
+scroll passes its event to `update`. Observe element sizes with `ResizeObserver`
+as needed. Call the returned function on teardown or before rebinding a changed
+set of hosts or ancestors.
+
+If the app supplies a viewport clip, pass the same callback to
+`bindSnapshotVisibleArea(element, visibleArea)` and pass its current result to `measureProjectionFrame` as `visibleArea`.
+The Engine clips each snapshot image in viewport coordinates while it moves.
+If the callback throws, the image stays clipped to an empty area until a later read succeeds.
+Release the binding when the plugin detaches the host.
+
+On Android, `NativeUIPixelFrame.fromCss(rect, density)` validates and rounds
+bridge rectangle components to device pixels. It accepts empty clips and returns
+null for malformed values. For fixed-size SDK views, `NativeUIScrollHosting.place`
+applies the same clipping geometry as `NativeUIClippedView.place` while preserving SDK taps and WebView drags.
+
+On iOS, retain a `NativeUIDocumentObservation(webView:onReplacement:)` when
+the first document-bound session starts. Its closure runs at the start of the
+next main document in that WebView, including a reload after WebContent process
+termination. Release resources and discard pending bridge replies for the old
+document there. Capture the session owner weakly.
+
+On Android, release SDK resources in the plugin teardown callback (for Capacitor,
+`handleOnDestroy`). Queue SDK presentation with
+`NativeUIActivityLifecycle.runOnUiThread(activity, unavailable, action)` so a
+finishing or destroyed Activity is checked when queued work actually runs.
+The plugin supplies the SDK cleanup and the response to a cancelled operation.

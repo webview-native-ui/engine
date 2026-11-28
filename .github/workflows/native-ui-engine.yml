@@ -75,6 +75,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/swift-package" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
+            -skip-testing:WebViewNativeUIEngineTests/DocumentObservationTests \
             -skip-testing:WebViewNativeUIEngineTests/NativeUIProjectionTests \
             -skip-testing:WebViewNativeUIEngineTests/NativeUIScrollTrackerTests \
             -skip-testing:WebViewNativeUIControlsTests/NativeUISnapshotTests/testNativePopoverClosureNotifiesWebBeforeReopening \

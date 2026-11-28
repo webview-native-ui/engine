@@ -9,6 +9,7 @@ import type {
 import type { WebProjectionScope } from './scope.js';
 import { bounded, boundedListener } from '../native/bridge.js';
 import { bindProjectionEvents, type ProjectionEvents, type ProjectionDestination } from './events.js';
+import { attachSnapshotClip } from './visible-area.js';
 import { createSnapshotStyles, imageMarker } from './styles.js';
 import { sourcesForCapture } from './capture-parts.js';
 import { getProjectionPause } from './pause.js';
@@ -560,7 +561,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     resetPresentation();
     for (const element of offsets.keys()) element.style.setProperty('opacity', '0', 'important');
     unparkImages();
-    offsets.clear();
+    clearOffsets();
     clearPrepared();
     handoff = undefined;
     rendered.forEach(clearTarget);
@@ -616,10 +617,28 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       target.toggleAttribute('data-native-ui-snapshot-visible', visible);
       styling.syncContent(target);
     }
-    image.images.forEach((element) => element.style.setProperty('opacity', visible ? '1' : '0', 'important'));
+    image.images.forEach((element) => setImageVisible(element, visible));
   };
   const preparedKeys = new Map<HTMLElement, string>();
-  const offsets = new Map<HTMLImageElement, { target: HTMLElement; frame: Frame; scale?: { x: number; y: number } }>();
+  const offsets = new Map<
+    HTMLImageElement,
+    { target: HTMLElement; frame: Frame; scale?: { x: number; y: number }; releaseClip?: () => void }
+  >();
+  const setImageVisible = (element: HTMLImageElement, visible: boolean) => {
+    const placement = offsets.get(element);
+    if (placement) {
+      if (visible) placement.releaseClip ??= attachSnapshotClip(placement.target, element);
+      else if (placement.releaseClip) {
+        placement.releaseClip();
+        delete placement.releaseClip;
+      }
+    }
+    element.style.setProperty('opacity', visible ? '1' : '0', 'important');
+  };
+  const clearOffsets = () => {
+    for (const placement of offsets.values()) placement.releaseClip?.();
+    offsets.clear();
+  };
   const parked = new Map<HTMLImageElement, { parent: Node; next: ChildNode | null }>();
   const parkImages = (image: Prepared, frames: Frame[]) => {
     const layer = callbacks.imageSurface;
@@ -709,7 +728,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       }),
     );
     preparedKeys.clear();
-    offsets.clear();
+    clearOffsets();
     rendered.forEach(clearTarget);
     rendered.clear();
     for (const target of new Set(targets)) {
@@ -757,13 +776,13 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         element.style.setProperty('height', `${frame.height}px`, 'important');
         element.style.setProperty('left', '0px', 'important');
         element.style.setProperty('top', '0px', 'important');
-        element.style.setProperty('opacity', callbacks.opaqueUnderlay ? '1' : '0', 'important');
         if (element.parentNode !== parent) parent.insertBefore(element, null);
         offsets.set(element, { target, frame });
       }
     }
     image.parents = image.scopes.map((scope) => scope.element.parentNode);
     updateOffsets();
+    if (callbacks.opaqueUnderlay) for (const element of offsets.keys()) setImageVisible(element, true);
     return true;
   };
 

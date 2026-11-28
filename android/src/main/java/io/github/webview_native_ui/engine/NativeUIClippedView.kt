@@ -31,36 +31,38 @@ class NativeUIClippedView(val content: View) : FrameLayout(content.context) {
         addView(content)
     }
 
-    fun place(frame: RectF, clip: RectF): Boolean {
-        check(Looper.myLooper() == Looper.getMainLooper())
-        val visible = RectF(frame)
-        if (!frame.valid() || !clip.valid() || !visible.intersect(clip)) {
-            visibility = View.INVISIBLE
-            return false
-        }
-        val width = ceil(visible.width().toDouble()).toInt()
-        val height = ceil(visible.height().toDouble()).toInt()
-        val params = layoutParams ?: LayoutParams(width, height)
-        if (layoutParams == null || params.width != width || params.height != height) {
-            params.width = width
-            params.height = height
-            layoutParams = params
-        }
-        x = visible.left
-        y = visible.top
-        val contentWidth = ceil(frame.width().toDouble()).toInt()
-        val contentHeight = ceil(frame.height().toDouble()).toInt()
-        val child = content.layoutParams
-        if (child.width != contentWidth || child.height != contentHeight) {
-            child.width = contentWidth
-            child.height = contentHeight
-            content.layoutParams = child
-        }
-        content.x = frame.left - visible.left
-        content.y = frame.top - visible.top
-        visibility = View.VISIBLE
-        return true
+    fun place(frame: RectF, clip: RectF): Boolean = placeClippedContent(content, frame, clip)
+}
+
+internal fun FrameLayout.placeClippedContent(content: View, frame: RectF, clip: RectF): Boolean {
+    check(Looper.myLooper() == Looper.getMainLooper())
+    val visible = RectF(frame)
+    if (!frame.valid() || !clip.valid() || !visible.intersect(clip)) {
+        visibility = View.INVISIBLE
+        return false
     }
+    val width = ceil(visible.width().toDouble()).toInt()
+    val height = ceil(visible.height().toDouble()).toInt()
+    val params = layoutParams ?: FrameLayout.LayoutParams(width, height)
+    if (layoutParams == null || params.width != width || params.height != height) {
+        params.width = width
+        params.height = height
+        layoutParams = params
+    }
+    x = visible.left
+    y = visible.top
+    val contentWidth = ceil(frame.width().toDouble()).toInt()
+    val contentHeight = ceil(frame.height().toDouble()).toInt()
+    val child = content.layoutParams
+    if (child.width != contentWidth || child.height != contentHeight) {
+        child.width = contentWidth
+        child.height = contentHeight
+        content.layoutParams = child
+    }
+    content.x = frame.left - visible.left
+    content.y = frame.top - visible.top
+    visibility = View.VISIBLE
+    return true
 }
 
 internal fun RectF.valid(): Boolean =

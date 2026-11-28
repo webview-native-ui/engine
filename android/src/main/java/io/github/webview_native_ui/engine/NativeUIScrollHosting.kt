@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 
 /** SDK taps stay native; only a drag is handed to the WebView's own scroll recognizer. */
 @SuppressLint("ViewConstructor")
-class NativeUIScrollHosting(private val webView: WebView, content: View) :
+class NativeUIScrollHosting(private val webView: WebView, private val content: View) :
     FrameLayout(content.context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var down: MotionEvent? = null
@@ -19,6 +19,14 @@ class NativeUIScrollHosting(private val webView: WebView, content: View) :
     init {
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
+
+    /** Place a sibling of the WebView from viewport-relative device pixels. */
+    fun place(frame: NativeUIPixelFrame, clip: NativeUIPixelFrame): Boolean =
+        placeClippedContent(
+            content,
+            frame.bounds(webView.x, webView.y),
+            clip.bounds(webView.x, webView.y),
+        )
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
