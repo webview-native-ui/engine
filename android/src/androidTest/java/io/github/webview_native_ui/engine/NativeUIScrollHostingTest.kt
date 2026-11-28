@@ -69,7 +69,7 @@ class NativeUIScrollHostingTest {
             scale,
         )!!
 
-    private fun load(kind: String = "overflow") {
+    private fun load(kind: String = "overflow", useHostingClip: Boolean = false) {
         activity =
             instrumentation.startActivitySync(
                 Intent(instrumentation.targetContext, EngineTestActivity::class.java)
@@ -131,11 +131,16 @@ class NativeUIScrollHostingTest {
                         }
                     }
             clipped = NativeUIScrollHosting(activity.web, button)
-            activity.root.addView(clipped, FrameLayout.LayoutParams(1, 1))
-            clipped.place(
-                frame(20f, 80f, (cssWidth - 40) / 2, 500f),
-                frame(20f, 80f, cssWidth - 40, 500f),
-            )
+            val bounds = frame(20f, 80f, (cssWidth - 40) / 2, 500f)
+            val clip = frame(20f, 80f, cssWidth - 40, 500f)
+            if (useHostingClip) {
+                activity.root.addView(clipped, FrameLayout.LayoutParams(1, 1))
+                clipped.place(bounds, clip)
+            } else {
+                val wrapper = NativeUIClippedView(clipped)
+                activity.root.addView(wrapper, FrameLayout.LayoutParams(1, 1))
+                wrapper.place(bounds.bounds(0f, 0f), clip.bounds(0f, 0f))
+            }
             activity.web.setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_MOVE) {
                     val check = firstWebMove
@@ -262,7 +267,7 @@ class NativeUIScrollHostingTest {
                 androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT
             )
         )
-        load()
+        load(useHostingClip = true)
         js(
             """
             var slot=document.createElement('div'); slot.id='slot';slot.style.cssText='width:50%;height:250px';feed.prepend(slot);
@@ -459,7 +464,7 @@ class NativeUIScrollHostingTest {
 
     @Test
     fun onlyTheVisiblePartOfThePhotoReceivesSdkTaps() {
-        load()
+        load(useHostingClip = true)
         main {
             clipped.place(frame(20f, 80f, cssWidth / 2, 500f), frame(20f, 200f, cssWidth / 2, 200f))
         }

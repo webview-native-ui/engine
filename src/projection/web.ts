@@ -617,13 +617,26 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       target.toggleAttribute('data-native-ui-snapshot-visible', visible);
       styling.syncContent(target);
     }
-    image.images.forEach((element) => element.style.setProperty('opacity', visible ? '1' : '0', 'important'));
+    image.images.forEach((element) => setImageVisible(element, visible));
   };
   const preparedKeys = new Map<HTMLElement, string>();
-  const offsets = new Map<HTMLImageElement, { target: HTMLElement; frame: Frame; scale?: { x: number; y: number } }>();
-  const releaseClips: (() => void)[] = [];
+  const offsets = new Map<
+    HTMLImageElement,
+    { target: HTMLElement; frame: Frame; scale?: { x: number; y: number }; releaseClip?: () => void }
+  >();
+  const setImageVisible = (element: HTMLImageElement, visible: boolean) => {
+    const placement = offsets.get(element);
+    if (placement) {
+      if (visible) placement.releaseClip ??= attachSnapshotClip(placement.target, element);
+      else if (placement.releaseClip) {
+        placement.releaseClip();
+        delete placement.releaseClip;
+      }
+    }
+    element.style.setProperty('opacity', visible ? '1' : '0', 'important');
+  };
   const clearOffsets = () => {
-    for (const release of releaseClips.splice(0)) release();
+    for (const placement of offsets.values()) placement.releaseClip?.();
     offsets.clear();
   };
   const parked = new Map<HTMLImageElement, { parent: Node; next: ChildNode | null }>();
@@ -763,14 +776,13 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         element.style.setProperty('height', `${frame.height}px`, 'important');
         element.style.setProperty('left', '0px', 'important');
         element.style.setProperty('top', '0px', 'important');
-        element.style.setProperty('opacity', callbacks.opaqueUnderlay ? '1' : '0', 'important');
         if (element.parentNode !== parent) parent.insertBefore(element, null);
         offsets.set(element, { target, frame });
       }
     }
     image.parents = image.scopes.map((scope) => scope.element.parentNode);
     updateOffsets();
-    for (const [element, { target }] of offsets) releaseClips.push(attachSnapshotClip(target, element));
+    if (callbacks.opaqueUnderlay) for (const element of offsets.keys()) setImageVisible(element, true);
     return true;
   };
 

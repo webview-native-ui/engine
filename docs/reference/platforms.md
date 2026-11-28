@@ -169,8 +169,8 @@ next main document in that WebView, including a reload after WebContent process
 termination. Release resources and discard pending bridge replies for the old
 document there. Capture the session owner weakly.
 
-On Android, register SDK teardown in `NativeUIActivityLifecycle.onDestroy(owner, release)`
-on the main thread. Queue SDK presentation with
+On Android, release SDK resources in the plugin teardown callback (for Capacitor,
+`handleOnDestroy`). Queue SDK presentation with
 `NativeUIActivityLifecycle.runOnUiThread(activity, unavailable, action)` so a
 finishing or destroyed Activity is checked when queued work actually runs.
 The plugin supplies the SDK cleanup and the response to a cancelled operation.

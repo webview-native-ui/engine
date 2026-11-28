@@ -23,11 +23,8 @@ android {
     publishing { singleVariant('release') { withSourcesJar(); withJavadocJar() } }
 }
 dependencies {
-    api 'androidx.lifecycle:lifecycle-common:2.8.7'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'androidx.annotation:annotation:1.9.1'
-    testImplementation 'junit:junit:4.13.2'
-    testImplementation 'androidx.lifecycle:lifecycle-runtime:2.8.7'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
