@@ -81,7 +81,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@capacitor/core": "^8.0.0 || ^9.0.0-rc.1",
+    "@capacitor/core": "^8.0.0 || ^9.0.0",
     "@ionic/core": ">=8.8.1 <10"
   },
   "types": "./dist/index.d.ts",
