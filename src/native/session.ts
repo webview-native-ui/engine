@@ -168,9 +168,11 @@ export const startNativeSession = async (
   const marker = `data-native-ui-session-${config.id.replace(/[^a-zA-Z0-9-]/g, '')}`;
   style.textContent = `[${marker}="native"], [${marker}="native"] *, [${marker}="none"], [${marker}="none"] * {visibility:hidden!important}`;
   document.documentElement.append(style);
+  // The last querySelectorAll result; mutations outside it cannot change the match count.
+  let matched: Element[] = [];
   const findTarget = () => {
-    const matches = document.querySelectorAll(config.projectionSelector);
-    return matches.length === 1 && matches[0] instanceof HTMLElement ? matches[0] : undefined;
+    matched = [...document.querySelectorAll(config.projectionSelector)];
+    return matched.length === 1 && matched[0] instanceof HTMLElement ? (matched[0] as HTMLElement) : undefined;
   };
   const setVisibility = () => {
     if (!target) return;
@@ -349,7 +351,7 @@ export const startNativeSession = async (
       destination !== 'native' ||
       !target ||
       handledScrolls.has(event) ||
-      (owner !== document && ![...projectionAncestors(target)].includes(owner as HTMLElement))
+      (owner !== document && !scrollAncestors.has(owner as HTMLElement))
     )
       return;
     handledScrolls.add(event);
@@ -405,11 +407,37 @@ export const startNativeSession = async (
     schedule();
   };
   document.addEventListener('scroll', onScroll, true);
+  // Only a mutation touching the current match set or a matching subtree can
+  // change findTarget's result; unrelated attribute churn skips the document scan.
+  // Relational selectors (:has) escape subtree checks, so they keep the eager scan.
+  const relational = config.projectionSelector.includes(':has');
+  const intersects = (node: Node): boolean => {
+    try {
+      return (
+        node.nodeType === 1 &&
+        ((node as Element).matches(config.projectionSelector) || (node as Element).querySelector(config.projectionSelector) !== null)
+      );
+    } catch {
+      return true;
+    }
+  };
   const observer = new MutationObserver((records) => {
     refreshScrollListeners();
-    if (findTarget() !== target) schedule();
+    const moved = records.some((record) => record.type === 'childList');
+    const changed =
+      relational ||
+      records.some((record) => {
+        try {
+          return record.type === 'childList'
+            ? [...record.addedNodes].some(intersects) || matched.some((element) => !element.isConnected)
+            : matched.includes(record.target as Element) || (record.target as Element).matches(config.projectionSelector);
+        } catch {
+          return true;
+        }
+      });
+    if (changed && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
-    else if (target && records.some((record) => record.type === 'childList')) applyDestination(effectiveDestination());
+    else if (target && moved) applyDestination(effectiveDestination());
   });
   observer.observe(document.documentElement, { childList: true, attributes: true, subtree: true });
   const applyDestination = (next: ProjectionDestination, force = false) => {

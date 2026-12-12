@@ -175,7 +175,25 @@ const createCoordinator = (doc: Document) => {
         }
       const initial = !observer;
       if (!observer) {
-        observer = new MutationObserver(() => refresh());
+        // A full-document scan is only needed when an added subtree can contain a
+        // matching overlay or a tracked element was removed; other childList churn
+        // cannot change coverage. Relational selectors (:has) keep the eager scan.
+        observer = new MutationObserver((records) => {
+          const selectors = definitions.map(({ selector }) => selector).join(',');
+          const inserted = (node: Node): boolean => {
+            try {
+              return node.nodeType === 1 && ((node as Element).matches(selectors) || (node as Element).querySelector(selectors) !== null);
+            } catch {
+              return true;
+            }
+          };
+          if (
+            selectors.includes(':has') ||
+            [...active].some((element) => !element.isConnected || element.ownerDocument !== doc) ||
+            records.some((record) => [...record.addedNodes].some(inserted))
+          )
+            refresh();
+        });
         observer.observe(doc.documentElement, { childList: true, subtree: true });
         doc.addEventListener('nativeUIOverlayAdopted', (event) => {
           const element = (event as CustomEvent<HTMLElement>).detail;

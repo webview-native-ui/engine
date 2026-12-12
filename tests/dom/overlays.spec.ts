@@ -128,3 +128,26 @@ test('custom routes are deduplicated and removed when configuration changes', as
   });
   expect(result).toEqual({ once: 1, covered: true, removed: true, removedNotifications: 0 });
 });
+
+test('DOM churn outside overlay definitions does not rescan the document', async ({ page }) => {
+  await page.setContent('<native-ad></native-ad>');
+  await page.addScriptTag({ content: bundle('engine') });
+  const result = await page.evaluate(async () => {
+    const w = window as any;
+    w.engine.enableSupportIonicOverlays();
+    let count = 0;
+    const original = document.querySelectorAll.bind(document);
+    document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
+    const noise = document.createElement('section');
+    document.body.append(noise);
+    noise.append(document.createElement('div'));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    const skipped = count;
+    const modal = document.createElement('ion-modal');
+    document.body.append(modal);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    document.querySelectorAll = original;
+    return { skipped, inserted: count - skipped };
+  });
+  expect(result).toEqual({ skipped: 0, inserted: 1 });
+});

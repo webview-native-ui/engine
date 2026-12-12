@@ -837,3 +837,21 @@ for (const next of ['scroll', 'web'] as const) {
     await expect.poll(() => page.evaluate(() => (window as any).binding.projected), { intervals: [10] }).toBe(true);
   });
 }
+
+test('unrelated DOM mutations do not rescan the document for the projection target', async ({ page }) => {
+  await boot(page);
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const scans = await page.evaluate(async () => {
+    let count = 0;
+    const original = document.querySelectorAll.bind(document);
+    document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
+    const noise = document.createElement('section');
+    document.body.append(noise);
+    noise.append(document.createElement('div'));
+    for (let index = 0; index < 10; index++) noise.setAttribute('data-noise', String(index));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    document.querySelectorAll = original;
+    return count;
+  });
+  expect(scans).toBe(0);
+});

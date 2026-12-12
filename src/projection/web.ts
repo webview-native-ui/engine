@@ -43,21 +43,6 @@ interface Prepared {
   layout: string;
 }
 
-const layout = (candidates: Candidate[], positionIndependent = false) =>
-  JSON.stringify(
-    candidates.map(({ control: c }) => [
-      c.id,
-      c.kind,
-      c.placement,
-      positionIndependent ? 0 : c.x,
-      positionIndependent ? 0 : c.y,
-      c.width,
-      c.height,
-      c.dark,
-      c.rtl,
-    ]),
-  );
-
 // Native frames are viewport pixels; absolute children use the target's local
 // padding box. Keep the conversion independent of theme dimensions.
 const coordinateSpace = (target: HTMLElement, win: Window, style = win.getComputedStyle(target)) => {
@@ -113,9 +98,20 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   let scopeSerial = 0;
   const signature = (candidates: Candidate[]) =>
     JSON.stringify(
-      candidates.map((candidate) => {
-        if (!scopeIDs.has(candidate.scope)) scopeIDs.set(candidate.scope, ++scopeSerial);
-        return [scopeIDs.get(candidate.scope), layout([candidate], !!callbacks.opaqueUnderlay)];
+      candidates.map(({ scope, control: c }) => {
+        if (!scopeIDs.has(scope)) scopeIDs.set(scope, ++scopeSerial);
+        return [
+          scopeIDs.get(scope),
+          c.id,
+          c.kind,
+          c.placement,
+          callbacks.opaqueUnderlay ? 0 : c.x,
+          callbacks.opaqueUnderlay ? 0 : c.y,
+          c.width,
+          c.height,
+          c.dark,
+          c.rtl,
+        ];
       }),
     );
   const sheets = new Map<Document | ShadowRoot, { base: HTMLStyleElement; image: HTMLStyleElement }>();
@@ -448,7 +444,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   };
   const targetsFor = (image: Prepared) => image.scopes.map((scope) => (validTarget(scope.element) ? scope.element : undefined));
   const rendered = new Set<HTMLElement>();
-  const preparedKeys = new Map<HTMLElement, string>();
+  let preparedKeys: WeakMap<HTMLElement, string> = new WeakMap();
   const offsets = new Map<HTMLElement, { x: number; y: number; style: CSSStyleDeclaration }>();
   let offsetFrame = 0;
   const updateOffsets = () => {
@@ -509,7 +505,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       next.forEach((target) => rendered.add(target));
       return;
     }
-    preparedKeys.clear();
+    preparedKeys = new WeakMap();
     offsets.clear();
     rendered.forEach(clearTarget);
     rendered.clear();
@@ -728,7 +724,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     if (active) abandon(active, false);
     else {
       detach();
-      preparedKeys.clear();
+      preparedKeys = new WeakMap();
       win.dispatchEvent(new Event(sourcesChangedEvent));
     }
   };
