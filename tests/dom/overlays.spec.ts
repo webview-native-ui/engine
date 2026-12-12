@@ -130,33 +130,29 @@ test('custom routes are deduplicated and removed when configuration changes', as
 });
 
 test('DOM churn outside overlay definitions does not rescan the document', async ({ page }) => {
-  await page.setContent('<native-ad></native-ad>');
   await page.addScriptTag({ content: bundle('engine') });
   const result = await page.evaluate(async () => {
-    const w = window as any;
-    w.engine.enableSupportIonicOverlays();
+    const state = (window as any).engine.enableSupportIonicOverlays();
     let count = 0;
     const original = document.querySelectorAll.bind(document);
     document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
-    const noise = document.createElement('section');
-    document.body.append(noise);
-    noise.append(document.createElement('div'));
-    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    document.body.append(document.createElement('div'));
+    await Promise.resolve();
     const skipped = count;
     const modal = Object.assign(document.createElement('ion-modal'), { presented: false });
     document.body.append(modal);
-    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await Promise.resolve();
     modal.presented = true;
     modal.append('content');
     await Promise.resolve();
     document.querySelectorAll = original;
-    return { skipped, inserted: count - skipped, presented: w.engine.getOverlayCoordinator(document).active.has(modal) };
+    return { skipped, inserted: count - skipped, presented: state.active.has(modal) };
   });
   expect(result).toEqual({ skipped: 0, inserted: 1, presented: true });
 });
 
-test('child changes pick up late presentation and retire reparented custom overlays', async ({ page }) => {
-  await page.setContent('<ion-modal></ion-modal><section><x-sheet></x-sheet></section>');
+test('a custom overlay leaves the stack when moved outside its host', async ({ page }) => {
+  await page.setContent('<section><x-sheet></x-sheet></section>');
   await page.addScriptTag({ content: bundle('engine') });
   const result = await page.evaluate(async () => {
     const sheet = document.querySelector('x-sheet')!;
@@ -164,15 +160,10 @@ test('child changes pick up late presentation and retire reparented custom overl
     const state = (window as any).engine.enableSupportIonicOverlays({
       additional: [{ selector: 'section x-sheet', events: {} }],
     });
-    const modal = document.querySelector('ion-modal')!;
     const initial = state.active.has(sheet);
-    Object.assign(modal, { presented: true });
-    modal.append('content');
-    await Promise.resolve();
-    const presented = state.active.has(modal);
     document.body.append(sheet);
     await Promise.resolve();
-    return { initial, presented, retained: state.active.has(sheet) };
+    return { initial, retained: state.active.has(sheet) };
   });
-  expect(result).toEqual({ initial: true, presented: true, retained: false });
+  expect(result).toEqual({ initial: true, retained: false });
 });

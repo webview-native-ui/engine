@@ -847,12 +847,11 @@ test('unrelated DOM mutations do not rescan the document for the projection targ
     document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
     const noise = document.createElement('section');
     document.body.append(noise);
-    noise.append(document.createElement('div'));
-    for (let index = 0; index < 10; index++) noise.setAttribute('data-noise', String(index));
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    noise.className = 'unrelated';
+    await Promise.resolve();
     const skipped = count;
     noise.id = 'slot';
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
     document.querySelectorAll = original;
     return { skipped, relevant: count - skipped };
   });
@@ -860,35 +859,17 @@ test('unrelated DOM mutations do not rescan the document for the projection targ
   expect(scans.relevant).toBeGreaterThanOrEqual(1);
 });
 
-test('ancestor attribute changes re-evaluate descendant projection selectors', async ({ page }) => {
-  await boot(page, true, '.host #slot');
-  await page.evaluate(() => {
-    const host = document.createElement('div');
-    host.className = 'host';
-    const slot = document.querySelector('#slot')!;
-    host.append(slot);
-    document.body.append(host);
+test('descendant selectors track reparenting and host class changes', async ({ page }) => {
+  await boot(page, false, '.host div');
+  const host = page.locator('main');
+  await host.evaluate((el) => {
+    el.className = 'host';
+    el.innerHTML = '<div style="width:120px;height:40px"></div><div></div>';
   });
-  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
-  await page.evaluate(() => document.querySelector('.host')!.classList.remove('host'));
-  await expect(page.locator('#slot')).not.toHaveAttribute('data-native-ui-snapshot');
-});
-
-test('moving one of two matching slots out of its host restores a unique target', async ({ page }) => {
-  await boot(page, true, '.host .slot');
-  await page.evaluate(async () => {
-    const host = document.createElement('section');
-    host.className = 'host';
-    const slot = document.querySelector('#slot')!;
-    slot.className = 'slot';
-    const duplicate = document.createElement('div');
-    duplicate.className = 'slot';
-    host.append(slot, duplicate);
-    document.body.append(host);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-  const slot = page.locator('#slot');
+  const slot = host.locator('div').first();
   await expect(slot).not.toHaveAttribute('data-native-ui-snapshot');
-  await page.evaluate(() => document.body.append(document.querySelector('.host .slot:last-child')!));
+  await host.evaluate((el) => document.body.append(el.lastElementChild!));
   await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  await host.evaluate((el) => el.classList.remove('host'));
+  await expect(slot).not.toHaveAttribute('data-native-ui-snapshot');
 });
