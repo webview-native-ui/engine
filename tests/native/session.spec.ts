@@ -1001,6 +1001,53 @@ for (const next of ['scroll', 'web'] as const) {
   });
 }
 
+for (const [selector, name, value] of [
+  ['#slot', 'id', 'slot'],
+  ['[data-admob-projection="admob-123"]', 'data-admob-projection', 'admob-123'],
+  ['[data-stripe-embedded-1]', 'data-stripe-embedded-1', ''],
+]) {
+  test(`only relevant mutations rescan ${selector}`, async ({ page }) => {
+    await boot(page, true, selector);
+    const slot = page.locator('#slot');
+    await slot.evaluate((el, [name, value]) => el.setAttribute(name, value), [name, value]);
+    await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+    const scans = await page.evaluate(
+      async ([name, value]) => {
+        let count = 0;
+        const original = document.querySelectorAll.bind(document);
+        document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
+        const noise = document.createElement('section');
+        document.body.append(noise);
+        noise.className = 'unrelated';
+        await Promise.resolve();
+        const skipped = count;
+        noise.setAttribute(name, value);
+        await Promise.resolve();
+        document.querySelectorAll = original;
+        return { skipped, relevant: count - skipped };
+      },
+      [name, value],
+    );
+    expect(scans.skipped).toBe(0);
+    expect(scans.relevant).toBeGreaterThanOrEqual(1);
+  });
+}
+
+test('descendant selectors track reparenting and host class changes', async ({ page }) => {
+  await boot(page, false, '.host div');
+  const host = page.locator('main');
+  await host.evaluate((el) => {
+    el.className = 'host';
+    el.innerHTML = '<div style="width:120px;height:40px"></div><div></div>';
+  });
+  const slot = host.locator('div').first();
+  await expect(slot).not.toHaveAttribute('data-native-ui-snapshot');
+  await host.evaluate((el) => document.body.append(el.lastElementChild!));
+  await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  await host.evaluate((el) => el.classList.remove('host'));
+  await expect(slot).not.toHaveAttribute('data-native-ui-snapshot');
+});
+
 test('native drag adopts prepared pixels without waiting for cover and restores without a scroll event', async ({ page }) => {
   await bindPlacement(page, true, true);
   await page.evaluate(() => {

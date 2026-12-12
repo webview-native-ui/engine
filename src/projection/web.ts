@@ -619,7 +619,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     }
     image.images.forEach((element) => setImageVisible(element, visible));
   };
-  const preparedKeys = new Map<HTMLElement, string>();
+  let preparedKeys = new WeakMap<HTMLElement, string>();
   const offsets = new Map<
     HTMLImageElement,
     { target: HTMLElement; frame: Frame; scale?: { x: number; y: number }; releaseClip?: () => void }
@@ -727,7 +727,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         }
       }),
     );
-    preparedKeys.clear();
+    preparedKeys = new WeakMap();
     clearOffsets();
     rendered.forEach(clearTarget);
     rendered.clear();
@@ -1014,7 +1014,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
               }
             }
             detach();
-            preparedKeys.clear();
+            preparedKeys = new WeakMap();
             win.dispatchEvent(new Event(sourcesChangedEvent));
           });
       }
@@ -1024,7 +1024,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     if (handoff) abandon(handoff.image, false);
     else {
       detach();
-      preparedKeys.clear();
+      preparedKeys = new WeakMap();
       win.dispatchEvent(new Event(sourcesChangedEvent));
     }
   };
