@@ -850,8 +850,26 @@ test('unrelated DOM mutations do not rescan the document for the projection targ
     noise.append(document.createElement('div'));
     for (let index = 0; index < 10; index++) noise.setAttribute('data-noise', String(index));
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const skipped = count;
+    noise.id = 'slot';
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     document.querySelectorAll = original;
-    return count;
+    return { skipped, relevant: count - skipped };
   });
-  expect(scans).toBe(0);
+  expect(scans.skipped).toBe(0);
+  expect(scans.relevant).toBeGreaterThanOrEqual(1);
+});
+
+test('ancestor attribute changes re-evaluate descendant projection selectors', async ({ page }) => {
+  await boot(page, true, '.host #slot');
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.className = 'host';
+    const slot = document.querySelector('#slot')!;
+    host.append(slot);
+    document.body.append(host);
+  });
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  await page.evaluate(() => document.querySelector('.host')!.classList.remove('host'));
+  await expect(page.locator('#slot')).not.toHaveAttribute('data-native-ui-snapshot');
 });

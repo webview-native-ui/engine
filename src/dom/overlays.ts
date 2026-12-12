@@ -177,7 +177,8 @@ const createCoordinator = (doc: Document) => {
       if (!observer) {
         // A full-document scan is only needed when an added subtree can contain a
         // matching overlay or a tracked element was removed; other childList churn
-        // cannot change coverage. Relational selectors (:has) keep the eager scan.
+        // cannot change coverage. Selectors sensitive to siblings or subtrees
+        // elsewhere (:has, structural pseudo-classes, combinators) keep the eager scan.
         observer = new MutationObserver((records) => {
           const selectors = definitions.map(({ selector }) => selector).join(',');
           const inserted = (node: Node): boolean => {
@@ -188,7 +189,7 @@ const createCoordinator = (doc: Document) => {
             }
           };
           if (
-            selectors.includes(':has') ||
+            /[+~]|:(?:empty|first|has|last|nth|only)/i.test(selectors) ||
             [...active].some((element) => !element.isConnected || element.ownerDocument !== doc) ||
             records.some((record) => [...record.addedNodes].some(inserted))
           )

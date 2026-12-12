@@ -407,15 +407,24 @@ export const startNativeSession = async (
     schedule();
   };
   document.addEventListener('scroll', onScroll, true);
-  // Only a mutation touching the current match set or a matching subtree can
-  // change findTarget's result; unrelated attribute churn skips the document scan.
-  // Relational selectors (:has) escape subtree checks, so they keep the eager scan.
-  const relational = config.projectionSelector.includes(':has');
-  const intersects = (node: Node): boolean => {
+  // Only a mutation that can change the match set needs a document scan: an
+  // arriving subtree containing a match, a tracked match leaving the document,
+  // or an attribute change on or above a (possibly) matching element. Selectors
+  // sensitive to siblings or arbitrary subtrees escape these checks.
+  const relational = /[+~]|:(?:empty|first|has|last|nth|only)/i.test(config.projectionSelector);
+  const subtreeMatch = (element: Element): boolean =>
+    element.matches(config.projectionSelector) || element.querySelector(config.projectionSelector) !== null;
+  const affected = (record: MutationRecord): boolean => {
     try {
+      if (record.type === 'childList')
+        return (
+          [...record.addedNodes].some((node) => node.nodeType === 1 && subtreeMatch(node as Element)) ||
+          matched.some((element) => !element.isConnected)
+        );
+      const element = record.target;
       return (
-        node.nodeType === 1 &&
-        ((node as Element).matches(config.projectionSelector) || (node as Element).querySelector(config.projectionSelector) !== null)
+        element.nodeType === 1 &&
+        (matched.includes(element as Element) || subtreeMatch(element as Element) || matched.some((match) => element.contains(match)))
       );
     } catch {
       return true;
@@ -424,18 +433,7 @@ export const startNativeSession = async (
   const observer = new MutationObserver((records) => {
     refreshScrollListeners();
     const moved = records.some((record) => record.type === 'childList');
-    const changed =
-      relational ||
-      records.some((record) => {
-        try {
-          return record.type === 'childList'
-            ? [...record.addedNodes].some(intersects) || matched.some((element) => !element.isConnected)
-            : matched.includes(record.target as Element) || (record.target as Element).matches(config.projectionSelector);
-        } catch {
-          return true;
-        }
-      });
-    if (changed && findTarget() !== target) schedule();
+    if ((relational || records.some(affected)) && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
     else if (target && moved) applyDestination(effectiveDestination());
   });
