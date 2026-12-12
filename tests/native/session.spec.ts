@@ -873,3 +873,22 @@ test('ancestor attribute changes re-evaluate descendant projection selectors', a
   await page.evaluate(() => document.querySelector('.host')!.classList.remove('host'));
   await expect(page.locator('#slot')).not.toHaveAttribute('data-native-ui-snapshot');
 });
+
+test('moving one of two matching slots out of its host restores a unique target', async ({ page }) => {
+  await boot(page, true, '.host .slot');
+  await page.evaluate(async () => {
+    const host = document.createElement('section');
+    host.className = 'host';
+    const slot = document.querySelector('#slot')!;
+    slot.className = 'slot';
+    const duplicate = document.createElement('div');
+    duplicate.className = 'slot';
+    host.append(slot, duplicate);
+    document.body.append(host);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const slot = page.locator('#slot');
+  await expect(slot).not.toHaveAttribute('data-native-ui-snapshot');
+  await page.evaluate(() => document.body.append(document.querySelector('.host .slot:last-child')!));
+  await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+});

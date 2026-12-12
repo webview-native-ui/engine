@@ -1,3 +1,5 @@
+import { addedMatch } from './mutations.js';
+
 /** Shared by npm consumers and the runtime injected from the native library. */
 export type OverlayPhase = 'willPresent' | 'didPresent' | 'willDismiss' | 'didDismiss' | 'change';
 export interface OverlayChange {
@@ -70,7 +72,10 @@ const createCoordinator = (doc: Document) => {
     if (typeof breakpoint === 'number' && breakpoint > 0) breakpoints.set(element, breakpoint);
     notify({ element, phase, event });
   };
-  const refresh = (initial = false) => {
+  let selectors = '';
+  let tagsOnly = false;
+  let candidates: NodeListOf<OverlayElement>;
+  const refresh = (initial = false, rescan = true) => {
     let changed = false;
     for (const element of active)
       if (!element.isConnected || element.ownerDocument !== doc || !definitions.some(({ selector }) => element.matches(selector))) {
@@ -78,7 +83,8 @@ const createCoordinator = (doc: Document) => {
         native.delete(element);
         changed = true;
       }
-    for (const element of doc.querySelectorAll<OverlayElement>(definitions.map(({ selector }) => selector).join(','))) {
+    if (rescan) candidates = doc.querySelectorAll<OverlayElement>(selectors);
+    for (const element of candidates) {
       if (
         !active.has(element) &&
         !dismissed.has(element) &&
@@ -155,6 +161,8 @@ const createCoordinator = (doc: Document) => {
       }
       options = nextOptions;
       definitions = nextDefinitions;
+      selectors = definitions.map(({ selector }) => selector).join(',');
+      tagsOnly = definitions.every(({ selector }) => /^[a-zA-Z][\w-]*$/.test(selector));
       routes = nextRoutes;
       for (const name of routes.keys()) {
         if (registrations.has(name)) continue;
@@ -175,25 +183,13 @@ const createCoordinator = (doc: Document) => {
         }
       const initial = !observer;
       if (!observer) {
-        // A full-document scan is only needed when an added subtree can contain a
-        // matching overlay or a tracked element was removed; other childList churn
-        // cannot change coverage. Selectors sensitive to siblings or subtrees
-        // elsewhere (:has, structural pseudo-classes, combinators) keep the eager scan.
+        // Tag membership is stable, but presented/show-menu can change on existing candidates.
         observer = new MutationObserver((records) => {
-          const selectors = definitions.map(({ selector }) => selector).join(',');
-          const inserted = (node: Node): boolean => {
-            try {
-              return node.nodeType === 1 && ((node as Element).matches(selectors) || (node as Element).querySelector(selectors) !== null);
-            } catch {
-              return true;
-            }
-          };
-          if (
-            /[+~]|:(?:empty|first|has|last|nth|only)/i.test(selectors) ||
-            [...active].some((element) => !element.isConnected || element.ownerDocument !== doc) ||
-            records.some((record) => [...record.addedNodes].some(inserted))
-          )
-            refresh();
+          const rescan =
+            !tagsOnly ||
+            [...candidates].some((element) => !doc.contains(element)) ||
+            records.some((record) => addedMatch(record, selectors));
+          refresh(false, rescan);
         });
         observer.observe(doc.documentElement, { childList: true, subtree: true });
         doc.addEventListener('nativeUIOverlayAdopted', (event) => {

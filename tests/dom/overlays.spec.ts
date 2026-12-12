@@ -143,11 +143,36 @@ test('DOM churn outside overlay definitions does not rescan the document', async
     noise.append(document.createElement('div'));
     await new Promise<void>((resolve) => queueMicrotask(resolve));
     const skipped = count;
-    const modal = document.createElement('ion-modal');
+    const modal = Object.assign(document.createElement('ion-modal'), { presented: false });
     document.body.append(modal);
     await new Promise<void>((resolve) => queueMicrotask(resolve));
+    modal.presented = true;
+    modal.append('content');
+    await Promise.resolve();
     document.querySelectorAll = original;
-    return { skipped, inserted: count - skipped };
+    return { skipped, inserted: count - skipped, presented: w.engine.getOverlayCoordinator(document).active.has(modal) };
   });
-  expect(result).toEqual({ skipped: 0, inserted: 1 });
+  expect(result).toEqual({ skipped: 0, inserted: 1, presented: true });
+});
+
+test('child changes pick up late presentation and retire reparented custom overlays', async ({ page }) => {
+  await page.setContent('<ion-modal></ion-modal><section><x-sheet></x-sheet></section>');
+  await page.addScriptTag({ content: bundle('engine') });
+  const result = await page.evaluate(async () => {
+    const sheet = document.querySelector('x-sheet')!;
+    Object.assign(sheet, { presented: true });
+    const state = (window as any).engine.enableSupportIonicOverlays({
+      additional: [{ selector: 'section x-sheet', events: {} }],
+    });
+    const modal = document.querySelector('ion-modal')!;
+    const initial = state.active.has(sheet);
+    Object.assign(modal, { presented: true });
+    modal.append('content');
+    await Promise.resolve();
+    const presented = state.active.has(modal);
+    document.body.append(sheet);
+    await Promise.resolve();
+    return { initial, presented, retained: state.active.has(sheet) };
+  });
+  expect(result).toEqual({ initial: true, presented: true, retained: false });
 });
