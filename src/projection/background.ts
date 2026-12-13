@@ -2,8 +2,12 @@ type Listener = (scrollOwner?: EventTarget) => void;
 const backgrounds = new WeakMap<Document, ReturnType<typeof watch>>();
 
 const projectionNode = (node: Node | null) =>
-  node?.nodeType === 1 &&
-  !!(node as Element).closest('[data-native-ui-projection-node], style[data-native-ui-snapshot], style[data-native-ui-snapshot-base]');
+  node !== null &&
+  (node.nodeType === Node.ELEMENT_NODE || node instanceof Element) &&
+  !!Element.prototype.closest.call(
+    node,
+    '[data-native-ui-projection-node], style[data-native-ui-snapshot], style[data-native-ui-snapshot-base]',
+  );
 
 // All preinteraction surfaces in a document see the same background mutations.
 function watch(doc: Document) {

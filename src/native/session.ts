@@ -1,3 +1,4 @@
+import { watchShadowRoots } from './shadow-roots.js';
 import { applyNativeValues, type NativeValueBinding } from './values.js';
 import { projectionPlacement } from '../projection/placement.js';
 import { getProjectionPause } from '../projection/pause.js';
@@ -364,7 +365,7 @@ export const startNativeSession = async (
       generation++;
       automaticMotion = false;
       nativeDragging = false;
-      clearTimeout(scrollTimer);
+      cancelMotionEnd();
       clearPlacement();
       target?.removeAttribute(marker);
       target?.removeAttribute('data-native-ui-destination');
@@ -531,14 +532,25 @@ export const startNativeSession = async (
     else manager?.changed();
     endAutomaticMotionLater();
   };
-  function endAutomaticMotionLater() {
+  let scrollEndFrame: number | undefined;
+  function cancelMotionEnd() {
     clearTimeout(scrollTimer);
+    if (scrollEndFrame !== undefined) cancelAnimationFrame(scrollEndFrame);
+    scrollEndFrame = undefined;
+  }
+  function endAutomaticMotionLater() {
+    cancelMotionEnd();
     scrollTimer = setTimeout(() => {
-      if (nativeDragging) return;
-      automaticMotion = false;
-      if (stopped || destination !== 'native') return;
-      manager?.end();
-      if (!manager?.restoring) schedule();
+      // After a long task the timer may run before queued scroll events.
+      // Let those events cancel the return before exposing live native pixels.
+      scrollEndFrame = requestAnimationFrame(() => {
+        scrollEndFrame = undefined;
+        if (nativeDragging) return;
+        automaticMotion = false;
+        if (stopped || destination !== 'native') return;
+        manager?.end();
+        if (!manager?.restoring) schedule();
+      });
     }, 100);
   }
   function adoptNativeCover(token: string) {
@@ -569,11 +581,12 @@ export const startNativeSession = async (
     if (!manager.token && !manager.restoring) return false;
     nativeDragging = false;
     automaticMotion = false;
-    clearTimeout(scrollTimer);
+    cancelMotionEnd();
     contactReturn = manager;
     manager.end();
     return true;
   }
+  const observeRoots = watchShadowRoots(() => refreshScrollListeners());
   // Listen on composed-tree ancestors themselves: non-composed scroll events inside
   // Ionic's shadow tree never reach document, and Node.contains excludes slotted children.
   const refreshScrollListeners = () => {
@@ -591,6 +604,7 @@ export const startNativeSession = async (
         element.addEventListener('slotchange', slotChanged);
         scrollAncestors.add(element);
       }
+    observeRoots(next);
     if (changed) {
       nativeScroll = false;
       scrollOwner = undefined;
@@ -623,7 +637,13 @@ export const startNativeSession = async (
     const moved = records.some((record) => record.type === 'childList');
     // A host may attach a shadow scroller after binding. Its hydration attribute
     // can be the only change visible to the document observer.
-    if (target && (moved || records.some((record) => record.attributeName === 'slot' || scrollAncestors.has(record.target as HTMLElement))))
+    if (
+      target &&
+      (moved ||
+        records.some(
+          (record) => record.attributeName === 'slot' || record.target === target || scrollAncestors.has(record.target as HTMLElement),
+        ))
+    )
       refreshScrollListeners();
     if (affected(records) && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
@@ -634,7 +654,7 @@ export const startNativeSession = async (
     if (stopped || (!force && next === destination)) return;
     automaticMotion = false;
     nativeDragging = false;
-    clearTimeout(scrollTimer);
+    cancelMotionEnd();
     destination = next;
     void nativeBridge.send({ action: 'contact', enabled: next === 'native' }).catch(() => {});
     generation++;
@@ -688,7 +708,8 @@ export const startNativeSession = async (
       element.removeEventListener('slotchange', slotChanged);
     }
     scrollAncestors.clear();
-    clearTimeout(scrollTimer);
+    observeRoots(scrollAncestors);
+    cancelMotionEnd();
     target?.removeAttribute(marker);
     target?.removeAttribute('data-native-ui-destination');
     style.remove();
@@ -743,7 +764,7 @@ export const startNativeSession = async (
         cancelReleases();
         automaticMotion = false;
         nativeDragging = false;
-        clearTimeout(scrollTimer);
+        cancelMotionEnd();
         manager?.invalidate(true);
         setVisibility();
       },

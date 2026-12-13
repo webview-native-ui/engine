@@ -741,6 +741,36 @@ for (const confirmation of ['notification', 'show'] as const) {
   });
 }
 
+test('a scroll queued behind a delayed idle timeout keeps the active cover', async ({ page }) => {
+  await boot(page);
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const actions = await page.evaluate(async () => {
+    const calls = ((window as any).calls = [] as any[]);
+    const original = window.setTimeout;
+    let expire: (() => void) | undefined;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (delay === 100 && typeof handler === 'function') {
+        expire = () => handler(...args);
+        return 0;
+      }
+      return original(handler, delay, ...args);
+    }) as typeof window.setTimeout;
+    try {
+      document.dispatchEvent(new Event('scroll'));
+      await Promise.resolve();
+      expire!();
+    } finally {
+      window.setTimeout = original;
+    }
+    document.dispatchEvent(new Event('scroll'));
+    await new Promise(requestAnimationFrame);
+    return calls.map((call) => call.action);
+  });
+  expect(actions.filter((action) => action === 'cover')).toHaveLength(1);
+  expect(actions).not.toContain('restore');
+  await expect.poll(() => page.evaluate(() => (window as any).calls.some((c: any) => c.action === 'restore'))).toBe(true);
+});
+
 test('scroll with a prepared image still restores through the native placement acknowledgement', async ({ page }) => {
   await boot(page, false);
   await page.evaluate(() => {
@@ -1458,28 +1488,46 @@ test('a form field named nodeType does not hide a newly inserted projection targ
   expect(state).toBe('native');
 });
 
-test('late shadow hydration registers the new scroll owner', async ({ page }) => {
-  await boot(page, false, '#slot', 'native');
-  await page.evaluate(() => {
-    document.body.innerHTML =
-      '<ion-content style="display:block"><div style="height:800px"><div id="slot" style="width:120px;height:40px"></div></div></ion-content>';
+for (const timing of ['after', 'before', 'silent', 'empty root'] as const) {
+  test(`late shadow hydration registers the new scroll owner (host signal: ${timing})`, async ({ page }) => {
+    await boot(page, false, '#slot', 'native');
+    await page.evaluate(() => {
+      document.body.innerHTML =
+        '<ion-content style="display:block"><div style="height:800px"><div id="slot" style="width:120px;height:40px"></div></div></ion-content>';
+    });
+    const slot = page.locator('#slot');
+    await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+    await page.evaluate(async (timing) => {
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const host = document.querySelector('ion-content')!;
+      if (timing === 'before') {
+        host.classList.add('hydrated');
+        await frame();
+      }
+      const root = host.attachShadow({ mode: 'open' });
+      if (timing === 'empty root') {
+        host.classList.add('hydrated');
+        await frame();
+      }
+      root.innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';
+      if (timing === 'after') host.classList.add('hydrated');
+      if (timing === 'before') document.querySelector('#slot')!.setAttribute('aria-label', 'Payment options');
+    }, timing);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).calls.some((r: any) => r.action === 'track' && r.scroll?.viewport.height === 100)), {
+        timeout: 2000,
+      })
+      .toBe(true);
+    await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
+    await page.evaluate(() => {
+      (window as any).calls = [];
+      document.querySelector('ion-content')!.shadowRoot!.firstElementChild!.scrollTop = 18;
+    });
+    await expect
+      .poll(() => page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'cover').length), { timeout: 2000 })
+      .toBe(1);
   });
-  const slot = page.locator('#slot');
-  await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
-  await page.evaluate(() => {
-    const host = document.querySelector('ion-content')!;
-    host.attachShadow({ mode: 'open' }).innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';
-    host.classList.add('hydrated');
-  });
-  await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
-  await page.evaluate(() => {
-    (window as any).calls = [];
-    document.querySelector('ion-content')!.shadowRoot!.firstElementChild!.scrollTop = 18;
-  });
-  await expect
-    .poll(() => page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'cover').length), { timeout: 2000 })
-    .toBe(1);
-});
+}
 
 test('large sibling and nested batches bound projection searches and still discover the last target', async ({ page }) => {
   await boot(page, false);
@@ -1505,15 +1553,123 @@ test('large sibling and nested batches bound projection searches and still disco
       document.body.append(wrapper);
       await Promise.resolve();
       const wrapped = searches;
+      const sink = document.createElement('section');
+      document.body.append(sink);
+      await Promise.resolve();
+      searches = 0;
+      for (let i = 0; i < 3000; i++) sink.append(document.createElement('div'));
+      await Promise.resolve();
+      const individual = searches;
       const nodes = Array.from({ length: 100 }, () => document.createElement('div'));
       nodes[99].id = 'slot';
       nodes[99].style.cssText = 'width:120px;height:40px';
       document.body.append(...nodes);
-      return { siblings, nested, wrapped };
+      return { siblings, nested, wrapped, individual };
     } finally {
       Element.prototype.querySelector = original;
     }
   });
-  expect(costs).toEqual({ siblings: 0, nested: 0, wrapped: 0 });
+  expect(costs.individual).toBe(1);
+  for (const count of Object.values(costs)) expect(count).toBeLessThanOrEqual(1);
   await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+});
+
+test('adding unrelated siblings to a large page does not trigger a document scan', async ({ page }) => {
+  await boot(page);
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const scans = await page.evaluate(async () => {
+    const sink = document.createElement('section');
+    const existing = document.createElement('section');
+    existing.hidden = true;
+    existing.innerHTML = '<div></div>'.repeat(30000);
+    document.body.append(existing, sink);
+    await Promise.resolve();
+    const original = document.querySelectorAll.bind(document);
+    let count = 0;
+    document.querySelectorAll = ((s: string) => {
+      if (s === '#slot') count++;
+      return original(s);
+    }) as typeof document.querySelectorAll;
+    try {
+      for (const size of [32, 33, 3000]) {
+        sink.append(...Array.from({ length: size }, () => document.createElement('div')));
+        await Promise.resolve();
+      }
+      for (let i = 0; i < 400; i++) sink.append('text');
+      await Promise.resolve();
+      return count;
+    } finally {
+      document.querySelectorAll = original;
+    }
+  });
+  expect(scans).toBe(0);
+});
+
+test('reparenting a slot within an existing shadow tree detaches the old scroller', async ({ page }) => {
+  await boot(page, false);
+  await page.evaluate(() => {
+    const host = document.createElement('ion-content');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<div style="height:90px;overflow:auto"><slot></slot></div><div style="height:120px;overflow:auto"></div>';
+    host.innerHTML = '<div style="height:500px"><div id="slot" style="width:120px;height:40px"></div></div>';
+    document.body.append(host);
+  });
+  const height = () => page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'track').at(-1)?.scroll?.viewport.height);
+  await expect.poll(height).toBe(90);
+  await page.evaluate(() => {
+    const root = document.querySelector('ion-content')!.shadowRoot!;
+    root.lastElementChild!.append(root.querySelector('slot')!);
+  });
+  await expect.poll(height).toBe(120);
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const covers = await page.evaluate(async () => {
+    const root = document.querySelector('ion-content')!.shadowRoot!;
+    const calls = ((window as any).calls = []);
+    root.firstElementChild!.dispatchEvent(new Event('scroll'));
+    await Promise.resolve();
+    const before = calls.length;
+    root.lastElementChild!.dispatchEvent(new Event('scroll'));
+    await Promise.resolve();
+    return [before, calls.filter((r: any) => r.action === 'cover').length];
+  });
+  expect(covers).toEqual([0, 1]);
+});
+
+test('sessions share pending shadow checks and release them when detached', async ({ page }) => {
+  await page.setContent('<app-shell><div id="first"></div><div id="second"></div></app-shell>');
+  await page.addScriptTag({ content: bundle });
+  const result = await page.evaluate(async () => {
+    const active = new Set<number>();
+    const start = window.setInterval.bind(window);
+    const stop = window.clearInterval.bind(window);
+    window.setInterval = ((fn: TimerHandler, ms: number, ...args: unknown[]) => {
+      const id = start(fn, ms, ...args);
+      active.add(id);
+      return id;
+    }) as typeof window.setInterval;
+    window.clearInterval = (id?: number) => {
+      if (id !== undefined) active.delete(id);
+      stop(id);
+    };
+    try {
+      const sessions = await Promise.all(
+        ['first', 'second'].map((id) =>
+          (window as any).sessionEngine.startNativeSession(
+            { id, plugin: 'Example', projectionSelector: '#' + id },
+            { send: async () => ({}), listen: async () => ({ remove() {} }) },
+          ),
+        ),
+      );
+      const counts = [active.size];
+      await sessions[0].destroy();
+      counts.push(active.size);
+      await sessions[1].destroy();
+      counts.push(active.size);
+      return counts;
+    } finally {
+      window.setInterval = start;
+      window.clearInterval = stop;
+    }
+  });
+  expect(result).toEqual([1, 1, 0]);
 });
