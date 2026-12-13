@@ -1624,16 +1624,31 @@ test('large sibling and nested batches bound projection searches and still disco
       for (let i = 0; i < 3000; i++) sink.append(document.createElement('div'));
       await Promise.resolve();
       const individual = searches;
+      // A single existing sibling may contain thousands of descendants.
+      sink.innerHTML = '<section>' + '<div></div>'.repeat(3000) + '</section>';
+      await Promise.resolve();
+      searches = 0;
+      sink.prepend(...Array.from({ length: 100 }, () => document.createElement('div')));
+      await Promise.resolve();
+      const populated = searches;
+      const anchor = sink.firstChild!;
+      searches = 0;
+      sink.prepend(...Array.from({ length: 100 }, () => document.createElement('div')));
+      document.createElement('aside').append(anchor);
+      await Promise.resolve();
+      const moved = searches;
       const nodes = Array.from({ length: 100 }, () => document.createElement('div'));
       nodes[99].id = 'slot';
       nodes[99].style.cssText = 'width:120px;height:40px';
       document.body.append(...nodes);
-      return { siblings, nested, wrapped, individual };
+      return { siblings, nested, wrapped, individual, populated, moved };
     } finally {
       Element.prototype.querySelector = original;
     }
   });
   expect(costs.individual).toBe(1);
+  expect(costs.populated).toBe(0);
+  expect(costs.moved).toBe(0);
   for (const count of Object.values(costs)) expect(count).toBeLessThanOrEqual(1);
   await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
 });

@@ -10,6 +10,8 @@ const limitedRemainder = (record: MutationRecord, budget: number) => {
     }
   }
   if (record.nextSibling) {
+    // Mutation records retain siblings even after they move to another tree.
+    if (record.nextSibling.parentNode !== record.target) return false;
     walker.currentNode = record.nextSibling;
     do {
       if (--budget < 0) return false;
