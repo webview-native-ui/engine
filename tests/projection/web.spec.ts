@@ -1802,6 +1802,41 @@ test('destroying a projection leaves background observation active for its peers
   expect(counts).toEqual([0, 1]);
 });
 
+test('form controls cannot mask background changes for preinteraction peers', async ({ page }) => {
+  await boot(page);
+  const counts = await page.evaluate(async () => {
+    const w = window as any;
+    const form = document.createElement('form');
+    form.innerHTML = '<input name="closest"><input name="matches">';
+    document.body.append(form);
+    const changes = [0, 0];
+    const managers = await Promise.all(
+      ['source', 'other'].map((id, index) =>
+        w.engine.createWebProjection(
+          w.engine.createWebProjectionScope(document.getElementById(id), id),
+          {
+            listen: async (listener: (event: unknown) => void) => {
+              listener({ active: false, capturePolicy: 'preinteraction' });
+              return { remove() {} };
+            },
+            send: async (request: any) => {
+              if (request.retainPending) changes[index]++;
+              return {};
+            },
+          },
+          { wake() {}, blocked: () => true },
+        ),
+      ),
+    );
+    form.classList.add('active');
+    document.body.classList.add('changed');
+    await Promise.resolve();
+    await Promise.all(managers.map((m) => m.destroy()));
+    return changes;
+  });
+  expect(counts).toEqual([1, 1]);
+});
+
 test('scrolling followed by modal handoff covers with a decoded PNG instead of Web fallback', async ({ page }) => {
   await prepare(page);
   await page.evaluate((png) => {
