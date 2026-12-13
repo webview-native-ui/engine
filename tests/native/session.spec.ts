@@ -1488,18 +1488,18 @@ test('a form field named nodeType does not hide a newly inserted projection targ
   expect(state).toBe('native');
 });
 
-for (const timing of ['after', 'before', 'silent', 'empty root'] as const) {
+for (const timing of ['after', 'before', 'silent', 'empty root', 'peer destination'] as const) {
   test(`late shadow hydration registers the new scroll owner (host signal: ${timing})`, async ({ page }) => {
     await boot(page, false, '#slot', 'native');
-    await page.evaluate(() => {
-      document.body.innerHTML =
-        '<ion-content style="display:block"><div style="height:800px"><div id="slot" style="width:120px;height:40px"></div></div></ion-content>';
-    });
+    await page.evaluate((timing) => {
+      const tag = timing === 'peer destination' ? 'main' : 'ion-content';
+      document.body.innerHTML = `<${tag} style="display:block"><div style="height:800px"><div id="slot" style="width:120px;height:40px"></div><footer></footer></div></${tag}>`;
+    }, timing);
     const slot = page.locator('#slot');
     await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
     await page.evaluate(async (timing) => {
       const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const host = document.querySelector('ion-content')!;
+      const host = document.body.firstElementChild!;
       if (timing === 'before') {
         host.classList.add('hydrated');
         await frame();
@@ -1510,6 +1510,7 @@ for (const timing of ['after', 'before', 'silent', 'empty root'] as const) {
         await frame();
       }
       root.innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';
+      if (timing === 'peer destination') document.querySelector('footer')!.setAttribute('data-native-ui-destination', 'web');
       if (timing === 'after') host.classList.add('hydrated');
       if (timing === 'before') document.querySelector('#slot')!.setAttribute('aria-label', 'Payment options');
     }, timing);
@@ -1521,13 +1522,76 @@ for (const timing of ['after', 'before', 'silent', 'empty root'] as const) {
     await expect(slot).toHaveAttribute('data-native-ui-snapshot', /.+/);
     await page.evaluate(() => {
       (window as any).calls = [];
-      document.querySelector('ion-content')!.shadowRoot!.firstElementChild!.scrollTop = 18;
+      document.body.firstElementChild!.shadowRoot!.firstElementChild!.scrollTop = 18;
     });
     await expect
       .poll(() => page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'cover').length), { timeout: 2000 })
       .toBe(1);
   });
 }
+
+test('large additions beside existing rows do not match each node separately', async ({ page }) => {
+  await boot(page);
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const counts = await page.evaluate(async () => {
+    const list = document.createElement('section');
+    document.body.append(list);
+    const original = Element.prototype.matches;
+    let matches = 0;
+    Element.prototype.matches = function (selector) {
+      if (selector === '#slot') matches++;
+      return original.call(this, selector);
+    };
+    const results: number[] = [];
+    try {
+      for (const mode of ['append', 'prepend', 'individual']) {
+        list.innerHTML = '<div><span>existing</span></div>'.repeat(100);
+        await Promise.resolve();
+        matches = 0;
+        const rows = Array.from({ length: 3000 }, () => document.createElement('div'));
+        if (mode === 'individual') for (const row of rows) list.append(row);
+        else if (mode === 'prepend') list.prepend(...rows);
+        else list.append(...rows);
+        await Promise.resolve();
+        results.push(matches);
+      }
+      return results;
+    } finally {
+      Element.prototype.matches = original;
+    }
+  });
+  for (const count of counts) expect(count).toBeLessThan(32);
+});
+
+test('a populated list keeps existing matches local and discovers new nested matches', async ({ page }) => {
+  await boot(page, false);
+  await page.evaluate(() => {
+    document.body.innerHTML = '<section><div id="slot" style="width:120px;height:40px"></div></section>';
+  });
+  await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
+  const result = await page.evaluate(async () => {
+    const list = document.querySelector('section')!;
+    const original = document.querySelectorAll.bind(document);
+    let scans = 0;
+    document.querySelectorAll = ((selector: string) => {
+      if (selector === '#slot') scans++;
+      return original(selector);
+    }) as typeof document.querySelectorAll;
+    try {
+      list.append(...Array.from({ length: 500 }, () => document.createElement('div')));
+      await Promise.resolve();
+      const unchanged = scans;
+      const rows = Array.from({ length: 500 }, () => document.createElement('div'));
+      rows[499].innerHTML = '<div id="slot"></div>';
+      list.append(...rows);
+      await Promise.resolve();
+      return [unchanged, scans];
+    } finally {
+      document.querySelectorAll = original;
+    }
+  });
+  expect(result).toEqual([0, 1]);
+});
 
 test('large sibling and nested batches bound projection searches and still discover the last target', async ({ page }) => {
   await boot(page, false);

@@ -586,7 +586,7 @@ export const startNativeSession = async (
     manager.end();
     return true;
   }
-  const observeRoots = watchShadowRoots(() => refreshScrollListeners());
+  const shadowRoots = watchShadowRoots(() => refreshScrollListeners());
   // Listen on composed-tree ancestors themselves: non-composed scroll events inside
   // Ionic's shadow tree never reach document, and Node.contains excludes slotted children.
   const refreshScrollListeners = () => {
@@ -604,7 +604,7 @@ export const startNativeSession = async (
         element.addEventListener('slotchange', slotChanged);
         scrollAncestors.add(element);
       }
-    observeRoots(next);
+    shadowRoots.observe(next);
     if (changed) {
       nativeScroll = false;
       scrollOwner = undefined;
@@ -635,14 +635,13 @@ export const startNativeSession = async (
   };
   const observer = new MutationObserver((records) => {
     const moved = records.some((record) => record.type === 'childList');
-    // A host may attach a shadow scroller after binding. Its hydration attribute
-    // can be the only change visible to the document observer.
     if (
       target &&
       (moved ||
         records.some(
           (record) => record.attributeName === 'slot' || record.target === target || scrollAncestors.has(record.target as HTMLElement),
-        ))
+        ) ||
+        shadowRoots.hasNewRoot(scrollAncestors))
     )
       refreshScrollListeners();
     if (affected(records) && findTarget() !== target) schedule();
@@ -708,7 +707,7 @@ export const startNativeSession = async (
       element.removeEventListener('slotchange', slotChanged);
     }
     scrollAncestors.clear();
-    observeRoots(scrollAncestors);
+    shadowRoots.observe(scrollAncestors);
     cancelMotionEnd();
     target?.removeAttribute(marker);
     target?.removeAttribute('data-native-ui-destination');
