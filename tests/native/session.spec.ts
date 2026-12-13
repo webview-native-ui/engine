@@ -1499,15 +1499,21 @@ test('large sibling and nested batches bound projection searches and still disco
       for (let i = 0; i < 400; i++) parent = parent.appendChild(document.createElement('div'));
       await Promise.resolve();
       const nested = searches;
+      searches = 0;
+      const wrapper = document.createElement('section');
+      wrapper.append(...Array.from({ length: 3000 }, () => document.createElement('div')));
+      document.body.append(wrapper);
+      await Promise.resolve();
+      const wrapped = searches;
       const nodes = Array.from({ length: 100 }, () => document.createElement('div'));
       nodes[99].id = 'slot';
       nodes[99].style.cssText = 'width:120px;height:40px';
       document.body.append(...nodes);
-      return { siblings, nested };
+      return { siblings, nested, wrapped };
     } finally {
       Element.prototype.querySelector = original;
     }
   });
-  expect(costs).toEqual({ siblings: 0, nested: 0 });
+  expect(costs).toEqual({ siblings: 0, nested: 0, wrapped: 0 });
   await expect(page.locator('#slot')).toHaveAttribute('data-native-ui-snapshot', /.+/);
 });

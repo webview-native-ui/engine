@@ -3,6 +3,9 @@ const addedMatch = (record: MutationRecord, selector: string): boolean => {
     // Named form controls can shadow nodeType as well as matches and querySelector.
     const type = node.nodeType;
     if (typeof type === 'number' && type !== Node.ELEMENT_NODE) continue;
+    // A detached list may arrive as one wrapper. Probe only up to the
+    // budget, without walking the entire subtree or trusting named fields.
+    if (node.childNodes?.[maxLocalSearches]) return true;
     if (Element.prototype.matches.call(node, selector) || Element.prototype.querySelector.call(node, selector)) return true;
   }
   return false;
