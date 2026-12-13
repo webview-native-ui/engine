@@ -167,3 +167,19 @@ test('a custom overlay leaves the stack when moved outside its host', async ({ p
   });
   expect(result).toEqual({ initial: true, retained: false });
 });
+
+test('a form field named nodeType does not hide an already presented overlay on insertion', async ({ page }) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle('engine') });
+  const active = await page.evaluate(async () => {
+    const state = (window as any).engine.enableSupportIonicOverlays();
+    const form = document.createElement('form');
+    const modal = Object.assign(document.createElement('ion-modal'), { presented: true });
+    form.innerHTML = '<input name="nodeType">';
+    form.append(modal);
+    document.body.append(form);
+    await Promise.resolve();
+    return state.active.has(modal);
+  });
+  expect(active).toBe(true);
+});
