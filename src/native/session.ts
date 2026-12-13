@@ -1,7 +1,7 @@
 import { applyNativeValues, type NativeValueBinding } from './values.js';
 import { projectionPlacement } from '../projection/placement.js';
 import { getProjectionPause } from '../projection/pause.js';
-import { addedMatch } from '../dom/mutations.js';
+import { additionsRequireScan } from '../dom/mutations.js';
 import { readScrollPlacement } from '../dom/scroll-placement.js';
 import { projectionAncestors } from '../dom/geometry.js';
 import { createWebProjection, type WebProjection } from '../projection/web.js';
@@ -610,18 +610,21 @@ export const startNativeSession = async (
   const attribute = selector.startsWith('#') ? 'id' : selector.startsWith('.') ? 'class' : attributeName;
   const affected = (records: MutationRecord[]) => {
     if (!simple || !matched || matched.length > 1 || (matched[0] && !document.contains(matched[0]))) return true;
-    return records.some((record) => {
-      if (record.type === 'attributes')
-        return (
-          record.attributeName === attribute && (matched[0] === record.target || Element.prototype.matches.call(record.target, selector))
-        );
-      return addedMatch(record, selector);
-    });
+    return (
+      records.some(
+        (record) =>
+          record.type === 'attributes' &&
+          record.attributeName === attribute &&
+          (matched[0] === record.target || Element.prototype.matches.call(record.target, selector)),
+      ) || additionsRequireScan(records, selector)
+    );
   };
   const observer = new MutationObserver((records) => {
     const moved = records.some((record) => record.type === 'childList');
-    // Only reparenting and slot assignment can change the composed ancestor chain.
-    if (target && (moved || records.some((record) => record.attributeName === 'slot'))) refreshScrollListeners();
+    // A host may attach a shadow scroller after binding. Its hydration attribute
+    // can be the only change visible to the document observer.
+    if (target && (moved || records.some((record) => record.attributeName === 'slot' || scrollAncestors.has(record.target as HTMLElement))))
+      refreshScrollListeners();
     if (affected(records) && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
     else if (target && moved) applyDestination(effectiveDestination());

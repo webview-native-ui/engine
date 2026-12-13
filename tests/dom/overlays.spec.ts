@@ -183,3 +183,19 @@ test('a form field named nodeType does not hide an already presented overlay on 
   });
   expect(active).toBe(true);
 });
+
+test('large overlay batches rescan once and find a late modal', async ({ page }) => {
+  await page.addScriptTag({ content: bundle('engine') });
+  const result = await page.evaluate(async () => {
+    const state = (window as any).engine.enableSupportIonicOverlays();
+    const original = document.querySelectorAll.bind(document);
+    let scans = 0;
+    document.querySelectorAll = ((selector: string) => (scans++, original(selector))) as typeof document.querySelectorAll;
+    const modal = Object.assign(document.createElement('ion-modal'), { presented: true });
+    document.body.append(...Array.from({ length: 500 }, () => document.createElement('div')), modal);
+    await Promise.resolve();
+    document.querySelectorAll = original;
+    return { scans, found: state.active.has(modal) };
+  });
+  expect(result).toEqual({ scans: 1, found: true });
+});

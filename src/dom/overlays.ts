@@ -1,4 +1,4 @@
-import { addedMatch } from './mutations.js';
+import { additionsRequireScan } from './mutations.js';
 
 /** Shared by npm consumers and the runtime injected from the native library. */
 export type OverlayPhase = 'willPresent' | 'didPresent' | 'willDismiss' | 'didDismiss' | 'change';
@@ -185,10 +185,7 @@ const createCoordinator = (doc: Document) => {
       if (!observer) {
         // Tag membership is stable, but presented/show-menu can change on existing candidates.
         observer = new MutationObserver((records) => {
-          const rescan =
-            !tagsOnly ||
-            [...candidates].some((element) => !doc.contains(element)) ||
-            records.some((record) => addedMatch(record, selectors));
+          const rescan = !tagsOnly || [...candidates].some((element) => !doc.contains(element)) || additionsRequireScan(records, selectors);
           refresh(false, rescan);
         });
         observer.observe(doc.documentElement, { childList: true, subtree: true });
