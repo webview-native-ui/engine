@@ -1441,3 +1441,19 @@ for (const path of ['direct contact', 'window notification']) {
     await expect.poll(() => page.evaluate(() => (window as any).binding.projected)).toBe(false);
   });
 }
+
+test('a form field named nodeType does not hide a newly inserted projection target', async ({ page }) => {
+  await boot(page, false, '[data-stripe-embedded-1]');
+  await expect.poll(() => page.evaluate(() => (window as any).calls.at(-1))).toEqual({ action: 'visibility', visible: false });
+  const state = await page.evaluate(async () => {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await frame();
+    await frame();
+    const form = document.createElement('form');
+    form.innerHTML = '<input name="nodeType"><div data-stripe-embedded-1 style="width:120px;height:40px"></div>';
+    document.body.append(form);
+    await frame();
+    return document.querySelector('[data-stripe-embedded-1]')!.getAttribute('data-native-ui-session-surface');
+  });
+  expect(state).toBe('native');
+});
