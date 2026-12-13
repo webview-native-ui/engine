@@ -13,30 +13,34 @@ export const relayStyles = (
   const copies = new Map<Element, Element>();
   const sheets = destination.createElement('style');
   destination.head.append(sheets);
+  const surface = destination.createElement('style');
+  surface.textContent = 'html,body{background:transparent!important}';
+  destination.head.append(surface);
   const sync = () => {
-    sheets.textContent = sheetText(source.adoptedStyleSheets);
-    const sources = Array.from(source.querySelectorAll('meta[name=viewport],link[rel=stylesheet],style:not([data-overlay-relay-local])'));
+    const css = sheetText(source.adoptedStyleSheets);
+    if (sheets.textContent !== css) sheets.textContent = css;
+    const sources = new Set(source.querySelectorAll('meta[name=viewport],link[rel=stylesheet],style:not([data-overlay-relay-local])'));
     for (const [node, copy] of copies)
-      if (!sources.includes(node)) {
+      if (!sources.has(node)) {
         copy.remove();
         copies.delete(node);
       }
+    let previous: Element = sheets;
     for (const node of sources) {
       let copy = copies.get(node);
       if (!copy) {
         copy = node.cloneNode(true) as Element;
         copies.set(node, copy);
-      } else {
-        for (const attribute of Array.from(copy.attributes)) copy.removeAttribute(attribute.name);
-        for (const attribute of Array.from(node.attributes)) copy.setAttribute(attribute.name, attribute.value);
-        copy.textContent = node.textContent;
+      } else if (!copy.isEqualNode(node)) {
+        // Keep the link that ready is awaiting, and don't reload unchanged URLs.
+        for (const { name } of Array.from(copy.attributes)) if (!node.hasAttribute(name)) copy.removeAttribute(name);
+        for (const { name, value } of Array.from(node.attributes)) if (copy.getAttribute(name) !== value) copy.setAttribute(name, value);
+        if (copy.textContent !== node.textContent) copy.textContent = node.textContent;
       }
-      destination.head.append(copy);
+      if (previous.nextSibling !== copy) destination.head.insertBefore(copy, previous.nextSibling);
+      previous = copy;
     }
-    destination.head.append(surface);
   };
-  const surface = destination.createElement('style');
-  surface.textContent = 'html,body{background:transparent!important}';
   const observers: MutationObserver[] = [];
   const mirror = (node: Element, target: HTMLElement, flatten = false) => {
     let attributes = '';
@@ -81,15 +85,16 @@ export const relayStyles = (
       });
     }),
   ).then(() => undefined);
-  const localStyle = (node: Node) => node instanceof Element && node.matches('style[data-overlay-relay-local]');
+  const ignored = 'title, style[data-overlay-relay-local]';
   const observer = new MutationObserver((records) => {
     // Source-only projection pixels never affect the relayed content. Their
     // preparation must not dismiss a popover which still owns its native anchor.
     const local = (record: MutationRecord) => {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (target?.closest('style[data-overlay-relay-local]')) return true;
+      if (record.attributeName === 'data-overlay-relay-local') return false;
+      if (target?.closest(ignored)) return true;
       const nodes = [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)];
-      return record.type === 'childList' && nodes.length > 0 && nodes.every(localStyle);
+      return record.type === 'childList' && nodes.length > 0 && nodes.every((node) => node instanceof Element && node.matches(ignored));
     };
     if (records.every(local)) return;
     sync();

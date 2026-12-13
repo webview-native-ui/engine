@@ -13,6 +13,7 @@ import { attachSnapshotClip } from './visible-area.js';
 import { createSnapshotStyles, imageMarker } from './styles.js';
 import { sourcesForCapture } from './capture-parts.js';
 import { getProjectionPause } from './pause.js';
+import { observeBackground } from './background.js';
 
 export interface WebProjectionOptions {
   /** Existing plugin notifications, scoped to this presentation surface. */
@@ -183,6 +184,8 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   let stopped = false;
   const capturesInFlight = new Set<string>();
   let preinteraction = false;
+  let notifiedChange = false;
+  let stopBackground: (() => void) | undefined;
   let prepareDuringInteraction = false;
   let captureSerial = 0;
   let requestedGeneration = -1;
@@ -273,6 +276,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     const capturedOwnership = selected.map((candidate) => signature([candidate], true));
     requestedGeneration = generation;
     const captureID = `${imageIdentity}-${++captureSerial}`;
+    notifiedChange = false;
     capturesInFlight.add(captureID);
     const requestAt = performance.now();
     const owner = ownerGeneration;
@@ -488,9 +492,17 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     // scroll. Retire completed pixels, but keep an unacquired native lease:
     // contact still reads the current renderer geometry and fresh window pixels.
     // Ownership/revision changes continue to cancel it through consider/invalidate.
-    if (preinteraction) void call({ action: 'change', captureOwner: imageIdentity, retainPending: true }).catch(() => {});
+    // Completed pixels only need retiring once. Pending acquisitions still need
+    // every change to refresh Android's stability timer and retire newly acquired pixels.
+    if (preinteraction && !notifiedChange) {
+      notifiedChange = capturesInFlight.size === 0;
+      void call({ action: 'change', captureOwner: imageIdentity, retainPending: true }).catch(() => {
+        notifiedChange = false;
+      });
+    }
     schedule();
   };
+  let listening = false;
   const listener = await boundedListener(
     transport.listen(
       ({
@@ -507,6 +519,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
           prepareDuringInteraction = armDuringInput === true;
           if (!preinteraction) {
             preinteraction = true;
+            if (listening && !stopped) stopBackground = observeBackground(doc, changed);
             schedule();
           }
           return;
@@ -524,28 +537,9 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       },
     ),
   );
-  const projectionNode = (node: Node | null) =>
-    node?.nodeType === 1 &&
-    !!(node as Element).closest('[data-native-ui-projection-node], style[data-native-ui-snapshot], style[data-native-ui-snapshot-base]');
-  const changes = new MutationObserver((records) => {
-    if (!preinteraction) return;
-    if (
-      records.some((record) => {
-        if (projectionNode(record.target)) return false;
-        if (record.type === 'attributes' && record.attributeName?.startsWith('data-native-ui-')) return false;
-        const nodes = [...record.addedNodes, ...record.removedNodes];
-        return record.type !== 'childList' || !nodes.length || nodes.some((node) => !projectionNode(node));
-      })
-    )
-      changed();
-  });
-  changes.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-  const backgroundChanged = (event: Event) => {
-    if (preinteraction && !projectionNode(event.target as Node | null))
-      changed(event.type === 'scroll' ? (event.target ?? undefined) : undefined);
-  };
-  doc.addEventListener('scroll', backgroundChanged, true);
-  doc.addEventListener('load', backgroundChanged, true);
+  // A transport can announce its policy synchronously during registration.
+  listening = true;
+  if (preinteraction) stopBackground = observeBackground(doc, changed);
 
   const preparedTargets = new Set<HTMLElement>();
   const clearTarget = (target: HTMLElement) => styling.clearTarget(target, preparedTargets.delete(target));
@@ -1067,6 +1061,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       });
   } catch (error) {
     stopped = true;
+    stopBackground?.();
     invalidate();
     await bounded(Promise.resolve(listener.remove())).catch(() => {});
     throw error;
@@ -1104,9 +1099,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     invalidate,
     async destroy() {
       stopped = true;
-      changes.disconnect();
-      doc.removeEventListener('scroll', backgroundChanged, true);
-      doc.removeEventListener('load', backgroundChanged, true);
+      stopBackground?.();
       stopPause();
       invalidate();
       imagePool.forEach((pool) => pool.forEach((image) => image.remove()));

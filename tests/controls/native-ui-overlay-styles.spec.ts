@@ -29,6 +29,8 @@ test('source-only snapshot styles never enter or invalidate the native popover, 
   cleanup.push(relay.stop);
   await relay.ready;
   expect(destination.querySelector('style[data-native-ui-snapshot]')).toBeNull();
+  source.title = 'New title';
+  await tick();
   local.textContent = '[data-native-ui-snapshot]::before { background:blue; }';
   await tick();
   local.firstChild!.textContent = '[data-native-ui-snapshot]::before { background:green; }';
@@ -51,9 +53,16 @@ test('source-only snapshot styles never enter or invalidate the native popover, 
   await tick();
   expect(changed).toHaveBeenCalledOnce();
   expect(destination.querySelector('style[data-test-application-theme]')?.textContent).toBe(application.textContent);
+  const unrelated = source.createElement('style');
+  unrelated.textContent = 'body { color:green; }';
+  source.head.prepend(unrelated);
+  const original = destination.querySelector('style[data-test-application-theme]');
+  await tick();
+  expect(original?.previousElementSibling?.textContent).toBe(unrelated.textContent);
+  expect(destination.querySelector('style[data-test-application-theme]')).toBe(original);
   application.textContent = 'ion-popover { color:blue; }';
   await tick();
-  expect(changed).toHaveBeenCalledTimes(2);
+  expect(changed).toHaveBeenCalledTimes(3);
   expect(destination.querySelector('style[data-test-application-theme]')?.textContent).toBe(application.textContent);
 });
 

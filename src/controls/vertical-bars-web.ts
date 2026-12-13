@@ -158,7 +158,6 @@ export const createVerticalBarsWebProjection = (
     !isExcluded(element, verticalBarsEnteringPage(element)) &&
     (!verticalBarsPages.isDeparted(element) || projectionState.isVisible(element)) &&
     unprojected(projectedSources(), () => isRendered(element));
-  const pageOrder = (element: Element) => Array.from(doc.querySelectorAll('.ion-page')).indexOf(element.closest('.ion-page')!);
   const findBack = (surface = topModal(doc) ?? verticalBarsRoot()) => {
     const candidates = Array.from(doc.querySelectorAll<HTMLIonBackButtonElement>(`ion-back-button:not(.${backProjectionClass})`)).filter(
       (element) => surfaceOf(element) === surface && isEligibleBack(element),
@@ -178,6 +177,9 @@ export const createVerticalBarsWebProjection = (
       if (action.closest('ion-buttons') || !verticalBarsOwned(action) || !inEligibleToolbar(action)) continue;
       if (unprojected(projectedSources(), () => isRendered(action))) candidates.push({ group: action, actions: [action] });
     }
+    if (!candidates.length) return [];
+    const pages = new Map(Array.from(doc.querySelectorAll('.ion-page'), (page, index) => [page, index]));
+    const pageOrder = (element: Element) => pages.get(element.closest('.ion-page')!) ?? -1;
     const highestPages = new Map<HTMLElement, number>();
     for (const { group } of candidates) {
       const surface = surfaceOf(group);

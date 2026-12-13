@@ -141,6 +141,7 @@ export const isVerticalBarsBackPosition = (element: HTMLElement): boolean => {
 };
 
 export const preferredVerticalBarsBack = <T extends HTMLElement>(elements: T[], doc: Document): T | undefined => {
+  if (elements.length < 2) return elements[0];
   const pages = Array.from(doc.querySelectorAll('.ion-page'));
   const pageOrder = (element: Element) => pages.indexOf(element.closest('.ion-page')!);
   return elements.sort((a, b) => pageOrder(b) - pageOrder(a) || Number(!!b.closest('ion-header')) - Number(!!a.closest('ion-header')))[0];

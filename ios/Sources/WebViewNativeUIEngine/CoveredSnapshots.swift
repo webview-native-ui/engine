@@ -149,6 +149,11 @@ public final class NativeUICoveredSnapshots {
         }
     }
 
+    func handleChange(_ request: [String: Any]) {
+        invalidateAcquisition(owner: request["captureOwner"] as? String,
+                              retainPending: request["retainPending"] as? Bool == true)
+    }
+
     func invalidateAcquisition(owner: String? = nil, retainPending: Bool = false) {
         let retired = owner.map { acquisitions[$0].map { [$0] } ?? [] } ?? Array(acquisitions.values)
         for job in retired {
@@ -221,8 +226,7 @@ public final class NativeUICoveredSnapshots {
             retireCopy(token, entry: request["action"] as? String == "painted")
             complete(request["action"] as? String == "painted" ? ["shown": captures[token] != nil] : [:])
         case "change":
-            invalidateAcquisition(owner: request["captureOwner"] as? String,
-                                  retainPending: request["retainPending"] as? Bool == true)
+            handleChange(request)
             complete([:])
         case "release": release(token); complete([:])
         case "reset": reset(); complete([:])

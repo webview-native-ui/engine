@@ -209,12 +209,14 @@ final class NativeUIProjectionTests: XCTestCase {
         configuration.setURLSchemeHandler(ProjectionFixture(), forURLScheme: "capacitor")
         configuration.userContentController.addUserScript(WKUserScript(source: """
           window.testPolicy = false;
+          window.testChanged = false;
           window.testCapture = null;
           window.testRestore = null;
           window.WebViewNativeUIEngineRuntime = {
             start: async () => {}, stop: () => {},
             receive: (id, key, value) => {
               if (value.capturePolicy) testPolicy = true;
+              if (key?.endsWith(':change')) testChanged = true;
               if (key?.endsWith(':prepare')) testCapture = value;
               if (key?.endsWith(':restore')) testRestore = value;
             }
@@ -238,9 +240,12 @@ final class NativeUIProjectionTests: XCTestCase {
           webkit.messageHandlers['\(id)'].postMessage(JSON.stringify({key:'\(id):anchor:prepare',request:{
             action:'prepare',ids:['view'],viewportWidth:\(web.bounds.width),
             captureID:'anchor',captureOwner:'anchor',captureDelayMs:60000
+          }}));
+          webkit.messageHandlers['\(id)'].postMessage(JSON.stringify({key:'\(id):anchor:change',request:{
+            action:'change',captureOwner:'anchor',retainPending:true
           }})); true
         """)
-        try await wait(web, "testPolicy")
+        try await wait(web, "testPolicy && testChanged")
         snapshots.pinBeforeInteraction()
         XCTAssertEqual(window.draws, 1)
         // Simulate a press changing native geometry after immutable pixels exist,

@@ -619,8 +619,9 @@ export const startNativeSession = async (
     });
   };
   const observer = new MutationObserver((records) => {
-    refreshScrollListeners();
     const moved = records.some((record) => record.type === 'childList');
+    // Only reparenting and slot assignment can change the composed ancestor chain.
+    if (target && (moved || records.some((record) => record.attributeName === 'slot'))) refreshScrollListeners();
     if (affected(records) && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
     else if (target && moved) applyDestination(effectiveDestination());
