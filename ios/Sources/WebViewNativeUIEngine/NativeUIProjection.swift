@@ -348,7 +348,7 @@ public final class NativeUIProjection: NSObject, WKScriptMessageHandler {
         case "painted": snapshots.retireCopy(token); complete(["shown": !snapshots.identifiers(for: token).isEmpty])
         case "restored": snapshots.retireCopy(token, entry: false); complete([:])
         case "release": snapshots.release(token); captured.removeValue(forKey: token); anchors.removeValue(forKey: token); complete([:])
-        case "change": snapshots.invalidateAcquisition(owner: request["captureOwner"] as? String); complete([:])
+        case "change": snapshots.handleChange(request); complete([:])
         case "reset": snapshots.reset(); captured.removeAll(); anchors.removeAll(); complete([:])
         default: complete([:])
         }

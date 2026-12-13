@@ -1751,22 +1751,55 @@ test('virtual list recycling during momentum preserves contact capture for an ov
   await destroyProjection(page);
 });
 
-test('scroll changes retain pending native acquisition while source invalidation still cancels it', async ({ page }) => {
+test('repeated changes retire completed pixels once, but source invalidation still cancels pending acquisition', async ({ page }) => {
   await prepare(page);
   await page.evaluate(() => {
     const w = window as any;
     w.interact({ active: false, capturePolicy: 'preinteraction' });
     w.calls = [];
-    document.querySelector('#scroll')!.dispatchEvent(new Event('scroll', { bubbles: true }));
+    const scroll = document.querySelector('#scroll')!;
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
   });
   const changes = await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'change'));
-  expect(changes.length).toBeGreaterThan(0);
-  expect(changes.every((call: any) => call.retainPending === true)).toBe(true);
+  expect(changes).toEqual([expect.objectContaining({ retainPending: true })]);
   await page.evaluate(() => (window as any).manager.invalidate());
   expect(
     await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'change').at(-1).retainPending),
   ).toBeUndefined();
   await destroyProjection(page);
+});
+
+test('destroying a projection leaves background observation active for its peers', async ({ page }) => {
+  await boot(page);
+  const counts = await page.evaluate(async () => {
+    const w = window as any;
+    const changes = [0, 0];
+    const managers = await Promise.all(
+      ['source', 'other'].map((id, index) =>
+        w.engine.createWebProjection(
+          w.engine.createWebProjectionScope(document.getElementById(id), id),
+          {
+            listen: async (listener: (event: unknown) => void) => {
+              listener({ active: false, capturePolicy: 'preinteraction' });
+              return { remove() {} };
+            },
+            send: async (request: any) => {
+              if (request.retainPending) changes[index]++;
+              return {};
+            },
+          },
+          { wake() {}, blocked: () => true },
+        ),
+      ),
+    );
+    await managers[0].destroy();
+    document.body.classList.add('changed');
+    await Promise.resolve();
+    await managers[1].destroy();
+    return changes;
+  });
+  expect(counts).toEqual([0, 1]);
 });
 
 test('scrolling followed by modal handoff covers with a decoded PNG instead of Web fallback', async ({ page }) => {

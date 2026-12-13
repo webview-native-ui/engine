@@ -378,7 +378,8 @@ export const createRuntime = async (
       },
     );
   };
-  const readSources = (): Candidate[] => {
+  const discover = () => Array.from(scope.querySelectorAll<HTMLElement>(discovery));
+  const readSources = (discovered?: HTMLElement[]): Candidate[] => {
     // Ionic owns the closing animation. Keep the covered page on Web until
     // DidDismiss instead of repeatedly projecting the moving modal controls.
     const modal = topModal(doc);
@@ -410,7 +411,7 @@ export const createRuntime = async (
       unprojected([...measurableSources].filter(inVerticalBarsSurface), () =>
         search
           .decorate(
-            Array.from(scope.querySelectorAll<HTMLElement>(discovery))
+            (discovered ?? discover())
               .filter(
                 (element) =>
                   inVerticalBarsSurface(element) &&
@@ -451,7 +452,7 @@ export const createRuntime = async (
     assignToolbarTransitionIds(result);
     return navigation.retain(result);
   };
-  const read = (): Candidate[] => tabWidths.measure(readSources);
+  const read = (discovered?: HTMLElement[]): Candidate[] => tabWidths.measure(() => readSources(discovered));
   const scrollChanged = (event: Event) => {
     const target = event.composedPath()[0];
     if (options.nativeScroll && target instanceof HTMLElement) scrollBindings.changed(target);
@@ -494,9 +495,9 @@ export const createRuntime = async (
       schedule();
     }
   };
-  const observe = () => {
+  const observe = (discovered: HTMLElement[]) => {
     const wanted = new Set<Element | ShadowRoot>();
-    for (const element of Array.from(scope.querySelectorAll<HTMLElement>(discovery))) {
+    for (const element of discovered) {
       wanted.add(element);
       if (element.parentElement) wanted.add(element.parentElement);
       if (extensions.some((extension) => element.matches(extension.selector))) {
@@ -673,8 +674,10 @@ export const createRuntime = async (
         schedule();
         return;
       }
-      observe();
-      let candidates = read();
+      const sourcesToObserve = discover();
+      observe(sourcesToObserve);
+      // Custom selectors may depend on the temporary attributes used during measurement.
+      let candidates = read(extensions.length ? undefined : sourcesToObserve);
       const signatures = new Map(candidates.map((candidate) => [candidate.element, signature(candidate)]));
       const rejectionSignatures = new Map(candidates.map((candidate) => [candidate.element, signature(candidate, false)]));
       const failedAssets = new Set<Candidate>();
@@ -954,7 +957,7 @@ export const createRuntime = async (
           candidateSources(candidate).some((source) => sources.has(source)),
       );
       scrollBindings.acknowledge(acknowledged, snapshot.viewportWidth);
-      const discovered = Array.from(scope.querySelectorAll<HTMLElement>(discovery));
+      const discovered = discover();
       nativeScrollOwners = new Set(
         acknowledged
           .flatMap((candidate) => (candidate.scrollElement ? [candidate.scrollElement] : []))
