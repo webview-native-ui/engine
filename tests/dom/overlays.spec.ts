@@ -128,3 +128,42 @@ test('custom routes are deduplicated and removed when configuration changes', as
   });
   expect(result).toEqual({ once: 1, covered: true, removed: true, removedNotifications: 0 });
 });
+
+test('DOM churn outside overlay definitions does not rescan the document', async ({ page }) => {
+  await page.addScriptTag({ content: bundle('engine') });
+  const result = await page.evaluate(async () => {
+    const state = (window as any).engine.enableSupportIonicOverlays();
+    let count = 0;
+    const original = document.querySelectorAll.bind(document);
+    document.querySelectorAll = ((selector: string) => (count++, original(selector))) as typeof document.querySelectorAll;
+    document.body.append(document.createElement('div'));
+    await Promise.resolve();
+    const skipped = count;
+    const modal = Object.assign(document.createElement('ion-modal'), { presented: false });
+    document.body.append(modal);
+    await Promise.resolve();
+    modal.presented = true;
+    modal.append('content');
+    await Promise.resolve();
+    document.querySelectorAll = original;
+    return { skipped, inserted: count - skipped, presented: state.active.has(modal) };
+  });
+  expect(result).toEqual({ skipped: 0, inserted: 1, presented: true });
+});
+
+test('a custom overlay leaves the stack when moved outside its host', async ({ page }) => {
+  await page.setContent('<section><x-sheet></x-sheet></section>');
+  await page.addScriptTag({ content: bundle('engine') });
+  const result = await page.evaluate(async () => {
+    const sheet = document.querySelector('x-sheet')!;
+    Object.assign(sheet, { presented: true });
+    const state = (window as any).engine.enableSupportIonicOverlays({
+      additional: [{ selector: 'section x-sheet', events: {} }],
+    });
+    const initial = state.active.has(sheet);
+    document.body.append(sheet);
+    await Promise.resolve();
+    return { initial, retained: state.active.has(sheet) };
+  });
+  expect(result).toEqual({ initial: true, retained: false });
+});

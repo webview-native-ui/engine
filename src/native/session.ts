@@ -1,6 +1,7 @@
 import { applyNativeValues, type NativeValueBinding } from './values.js';
 import { projectionPlacement } from '../projection/placement.js';
 import { getProjectionPause } from '../projection/pause.js';
+import { addedMatch } from '../dom/mutations.js';
 import { readScrollPlacement } from '../dom/scroll-placement.js';
 import { projectionAncestors } from '../dom/geometry.js';
 import { createWebProjection, type WebProjection } from '../projection/web.js';
@@ -280,9 +281,10 @@ export const startNativeSession = async (
   const marker = `data-native-ui-session-${config.id.replace(/[^a-zA-Z0-9-]/g, '')}`;
   style.textContent = `[${marker}="native"], [${marker}="native"] *, [${marker}="none"], [${marker}="none"] * {visibility:hidden!important}`;
   document.documentElement.append(style);
+  let matched: NodeListOf<Element>;
   const findTarget = () => {
-    const matches = document.querySelectorAll(config.projectionSelector);
-    return matches.length === 1 && matches[0] instanceof HTMLElement ? matches[0] : undefined;
+    matched = document.querySelectorAll(config.projectionSelector);
+    return matched.length === 1 && matched[0] instanceof HTMLElement ? matched[0] : undefined;
   };
   const setVisibility = () => {
     const intent = effectiveDestination();
@@ -505,7 +507,7 @@ export const startNativeSession = async (
       destination !== 'native' ||
       !target ||
       handledScrolls.has(event) ||
-      (owner !== document && ![...projectionAncestors(target)].includes(owner as HTMLElement))
+      (owner !== document && !scrollAncestors.has(owner as HTMLElement))
     )
       return;
     handledScrolls.add(event);
@@ -601,11 +603,27 @@ export const startNativeSession = async (
     schedule();
   };
   document.addEventListener('scroll', onScroll, true);
+  // Only optimize selectors whose membership depends on the element alone.
+  const selector = config.projectionSelector;
+  const attributeName = /^\[([a-z_][a-z0-9_-]*)(?:=(?:"[\w-]*"|'[\w-]*'))?\]$/.exec(selector)?.[1];
+  const simple = attributeName !== undefined || /^[.#]?[a-zA-Z_][\w-]*$/.test(selector);
+  const attribute = selector.startsWith('#') ? 'id' : selector.startsWith('.') ? 'class' : attributeName;
+  const affected = (records: MutationRecord[]) => {
+    if (!simple || !matched || matched.length > 1 || (matched[0] && !document.contains(matched[0]))) return true;
+    return records.some((record) => {
+      if (record.type === 'attributes')
+        return (
+          record.attributeName === attribute && (matched[0] === record.target || Element.prototype.matches.call(record.target, selector))
+        );
+      return addedMatch(record, selector);
+    });
+  };
   const observer = new MutationObserver((records) => {
     refreshScrollListeners();
-    if (findTarget() !== target) schedule();
+    const moved = records.some((record) => record.type === 'childList');
+    if (affected(records) && findTarget() !== target) schedule();
     // Moving the same host into or out of an overlay changes coverage, not registration.
-    else if (target && records.some((record) => record.type === 'childList')) applyDestination(effectiveDestination());
+    else if (target && moved) applyDestination(effectiveDestination());
   });
   observer.observe(document.documentElement, { childList: true, attributes: true, subtree: true });
   const applyDestination = (next: ProjectionDestination, force?: ProjectionDestination) => {
