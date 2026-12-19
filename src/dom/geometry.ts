@@ -12,13 +12,14 @@ export const fitsClip = (element: HTMLElement): boolean => {
   for (const ancestor of projectionAncestors(element)) {
     const style = getComputedStyle(ancestor);
     if (style.transform !== 'none' && !new DOMMatrixReadOnly(style.transform).isIdentity) return false;
+    const clipsX = /^(hidden|clip|scroll|auto)$/.test(style.overflowX);
+    const clipsY = /^(hidden|clip|scroll|auto)$/.test(style.overflowY);
+    if (!clipsX && !clipsY) continue;
     const bounds = ancestor.getBoundingClientRect();
     const left = bounds.left + ancestor.clientLeft;
     const top = bounds.top + ancestor.clientTop;
-    if (/^(hidden|clip|scroll|auto)$/.test(style.overflowX) && (rect.left < left - 1 || rect.right > left + ancestor.clientWidth + 1))
-      return false;
-    if (/^(hidden|clip|scroll|auto)$/.test(style.overflowY) && (rect.top < top - 1 || rect.bottom > top + ancestor.clientHeight + 1))
-      return false;
+    if (clipsX && (rect.left < left - 1 || rect.right > left + ancestor.clientWidth + 1)) return false;
+    if (clipsY && (rect.top < top - 1 || rect.bottom > top + ancestor.clientHeight + 1)) return false;
   }
   return true;
 };
