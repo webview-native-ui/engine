@@ -3,9 +3,8 @@ type Identify = (element: HTMLElement) => string;
 import { projectionAncestors } from './geometry.js';
 const frame = ({ x, y, width, height }: DOMRect) => ({ x, y, width, height });
 
-const viewportFrame = (element: HTMLElement) => {
+const viewportFrame = (element: HTMLElement, style: CSSStyleDeclaration) => {
   const bounds = element.getBoundingClientRect();
-  const style = getComputedStyle(element);
   const left = parseFloat(style.borderLeftWidth) || 0;
   const top = parseFloat(style.borderTopWidth) || 0;
   return {
@@ -58,8 +57,8 @@ export const readScrollPlacement = (element: HTMLElement, owner: HTMLElement, id
     )
       return;
     if ((style.clipPath && style.clipPath !== 'none') || (style.maskImage && style.maskImage !== 'none')) return;
-    if (i >= index) {
-      const rect = viewportFrame(ancestor);
+    if (i >= index && (clipsX || clipsY)) {
+      const rect = viewportFrame(ancestor, style);
       if (clipsX) {
         left = Math.max(left, rect.x);
         right = Math.min(right, rect.x + rect.width);
@@ -72,7 +71,7 @@ export const readScrollPlacement = (element: HTMLElement, owner: HTMLElement, id
   }
   const style = getComputedStyle(owner);
   if (!/^(auto|scroll)$/.test(style.overflowX) && !/^(auto|scroll)$/.test(style.overflowY)) return;
-  const viewport = viewportFrame(owner);
+  const viewport = viewportFrame(owner, style);
   if (right <= left || bottom <= top || !viewport.width || !viewport.height) return;
   const source = frame(element.getBoundingClientRect());
   return {
