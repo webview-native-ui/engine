@@ -713,8 +713,19 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         XCTAssertFalse(copy.bitmapInfo.contains(.floatComponents), "Native handoff must use encoded PNG pixels, not the pre-conversion Float16 crop")
         XCTAssertEqual(copy.bitsPerComponent, image.bitsPerComponent)
         XCTAssertEqual(copy.colorSpace?.name, image.colorSpace?.name)
-        XCTAssertEqual(copy.dataProvider?.data as Data?, image.dataProvider?.data as Data?,
-                       "Native and Web handoff copies must share the same decoded PNG pixels")
+        // Opaque PNGs omit alpha. Compare every rendered sample in a common 16-bit P3 layout.
+        func renderedPixels(_ source: CGImage) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: source.width, height: source.height,
+                                                  bitsPerComponent: 16, bytesPerRow: source.width * 8,
+                                                  space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3)),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setBlendMode(.copy)
+            context.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+            return Data(bytes: try XCTUnwrap(context.data), count: context.bytesPerRow * source.height)
+        }
+        XCTAssertEqual(copy.width, image.width)
+        XCTAssertEqual(copy.height, image.height)
+        XCTAssertEqual(try renderedPixels(copy), try renderedPixels(image))
         snapshots.release(token)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }

@@ -17,10 +17,11 @@ final class NativeUIPngEncoderTests: XCTestCase {
         let rust = try XCTUnwrap(NativeUIPngEncoder().encode(source, colorSpace: space))
         let reference = try XCTUnwrap(CIContext().pngRepresentation(of: source, format: .RGBA16,
                                                                   colorSpace: space, options: [:]))
-        let decoded = try decode(rust)
+        let decoded = try decode(rust.png)
         XCTAssertEqual(decoded.bitsPerComponent, 16)
         XCTAssertEqual(decoded.colorSpace?.name, CGColorSpace.displayP3)
         let actual = try pixels(decoded, colorSpace: space)
+        XCTAssertEqual(try pixels(rust.image, colorSpace: space), actual)
         let expected = try pixels(try decode(reference), colorSpace: space)
         XCTAssertEqual(actual.count, expected.count)
         for (index, pair) in zip(actual, expected).enumerated() {
@@ -36,12 +37,12 @@ final class NativeUIPngEncoderTests: XCTestCase {
                                    alpha: index.isMultiple(of: 2) ? 1 : 0.5))
                 .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
         }
-        let expected = try sources.map { try XCTUnwrap(encoder.encode($0, colorSpace: space)) }
+        let expected = try sources.map { try XCTUnwrap(encoder.encode($0, colorSpace: space)?.png) }
         let lock = NSLock()
         var actual = [Data?](repeating: nil, count: sources.count)
         DispatchQueue.concurrentPerform(iterations: 2) { worker in
             for index in stride(from: worker, to: sources.count, by: 2) {
-                let png = encoder.encode(sources[index], colorSpace: space)
+                let png = encoder.encode(sources[index], colorSpace: space)?.png
                 lock.lock()
                 actual[index] = png
                 lock.unlock()

@@ -3,7 +3,6 @@ import UIKit
 import NativeUIGlassCapture
 #endif
 import CoreImage
-import ImageIO
 
 /// Immutable, locally served images of controls that will be covered by a Web overlay.
 /// Pixel acquisition stays on main; immutable pixels survive an explicitly pinned interaction.
@@ -86,7 +85,6 @@ public final class NativeUICoveredSnapshots {
     public init() {}
     var captureCostModel: NativeUICaptureCostModel = .default
     var viewCaptureCostModel: NativeUICaptureCostModel = .viewDefault
-    private let imageContext = CIContext()
     private let pngEncoder = NativeUIPngEncoder()
     private var captures: [String: Capture] = [:]
     private var comparisonLeases: [URL: Int] = [:]
@@ -500,7 +498,6 @@ public final class NativeUICoveredSnapshots {
             }
         } : nil
         baseline?.parts.forEach { comparisonLeases[$0.file, default: 0] += 1 }
-        let imageContext = self.imageContext
         let pngEncoder = self.pngEncoder
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let rawPixels = comparePixels ? Self.comparisonPixels(crops.map(\.image)) : nil
@@ -524,16 +521,9 @@ public final class NativeUICoveredSnapshots {
                             let crop = crops[index]
                             do {
                                 guard let pixels = crop.image.cgImage,
-                                      let png = pngEncoder.encode(CIImage(cgImage: pixels), colorSpace: outputSpace) ??
-                                        imageContext.pngRepresentation(of: CIImage(cgImage: pixels), format: .RGBA16,
-                                                                       colorSpace: outputSpace, options: [:]) else { throw CocoaError(.fileWriteUnknown) }
-                                // Native entry/return copies must use the same encoded pixels as Web,
-                                // including gamut clipping performed by integer PNG conversion.
-                                guard let source = CGImageSourceCreateWithData(png as CFData, nil),
-                                      let decoded = CGImageSourceCreateImageAtIndex(source, 0,
-                                                                                    [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+                                      let (png, native) = pngEncoder.snapshot(CIImage(cgImage: pixels), colorSpace: outputSpace)
                                 else { throw CocoaError(.fileWriteUnknown) }
-                                let image = UIImage(cgImage: decoded, scale: scale, orientation: .up)
+                                let image = UIImage(cgImage: native, scale: scale, orientation: .up)
                                 let file = directory.appendingPathComponent("\(token)-\(index).png")
                                 try png.write(to: file, options: .atomic)
                                 let part = Part(ids: crop.ids, frame: crop.frame, anchorFrame: crop.anchorFrame, image: image, file: file)
