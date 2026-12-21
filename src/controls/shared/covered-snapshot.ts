@@ -1,4 +1,4 @@
-import { createWebProjectionSurface } from '../../index.js';
+import { createWebProjectionSurface } from '../../projection/surface.js';
 import type { NativeUIPlugin } from '../definitions.js';
 import { getProjectionState } from './covered-source.js';
 

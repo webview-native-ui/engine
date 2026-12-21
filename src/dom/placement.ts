@@ -1,5 +1,5 @@
 import type { Frame } from '../types.js';
-import { projectionAncestors } from './geometry.js';
+import { clipsOverflow, projectionAncestors } from './geometry.js';
 import { getUnprojectedVisibility } from './visibility.js';
 
 const intersectFrames = (a: Frame, b: Frame): Frame => {
@@ -53,8 +53,8 @@ export function measureProjectionFrame(
     if (style.opacity === '0') transparent = true;
     if (parent === options.scrollOwner) reachedScrollOwner = true;
     if (reachedScrollOwner) continue;
-    const clipsX = /^(hidden|scroll|auto|clip)$/.test(style.overflowX || style.overflow);
-    const clipsY = /^(hidden|scroll|auto|clip)$/.test(style.overflowY || style.overflow);
+    const clipsX = clipsOverflow(style.overflowX || style.overflow);
+    const clipsY = clipsOverflow(style.overflowY || style.overflow);
     if ((!clipsX && !clipsY) || style.display === 'contents') continue;
     // Root overflow clips at the viewport, which was intersected above.
     const doc = element.ownerDocument;

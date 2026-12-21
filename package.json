@@ -8,6 +8,11 @@
     "type": "git",
     "url": "git+https://github.com/webview-native-ui/engine.git"
   },
+  "sideEffects": [
+    "**/native-ui-engine.js",
+    "**/controls/ionic.js",
+    "**/controls/overlays/*.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

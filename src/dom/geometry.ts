@@ -7,13 +7,15 @@ export function* projectionAncestors(element: HTMLElement): Generator<HTMLElemen
   }
 }
 
+export const clipsOverflow = (value: string) => /^(hidden|clip|scroll|auto)$/.test(value);
+
 export const fitsClip = (element: HTMLElement): boolean => {
   const rect = element.getBoundingClientRect();
   for (const ancestor of projectionAncestors(element)) {
     const style = getComputedStyle(ancestor);
     if (style.transform !== 'none' && !new DOMMatrixReadOnly(style.transform).isIdentity) return false;
-    const clipsX = /^(hidden|clip|scroll|auto)$/.test(style.overflowX);
-    const clipsY = /^(hidden|clip|scroll|auto)$/.test(style.overflowY);
+    const clipsX = clipsOverflow(style.overflowX);
+    const clipsY = clipsOverflow(style.overflowY);
     if (!clipsX && !clipsY) continue;
     const bounds = ancestor.getBoundingClientRect();
     const left = bounds.left + ancestor.clientLeft;

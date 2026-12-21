@@ -12,14 +12,15 @@ ${hidden} *::before, ${hidden} *::after {
 [data-native-ui-snapshot-visible][data-native-ui-snapshot-positioned] { position:relative!important; }
 `;
 
+const hiddenHost = ':host([data-native-ui-snapshot-content])';
 export const snapshotShadowStyles = `
 @layer native-ui-projection {
-:host([data-native-ui-snapshot-content]),
-:host([data-native-ui-snapshot-content])::before,
-:host([data-native-ui-snapshot-content])::after,
-:host([data-native-ui-snapshot-content]) *,
-:host([data-native-ui-snapshot-content]) *::before,
-:host([data-native-ui-snapshot-content]) *::after {
+${hiddenHost},
+${hiddenHost}::before,
+${hiddenHost}::after,
+${hiddenHost} *,
+${hiddenHost} *::before,
+${hiddenHost} *::after {
   visibility: hidden !important;
 }
 }

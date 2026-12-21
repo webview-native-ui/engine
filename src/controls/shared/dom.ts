@@ -1,4 +1,4 @@
-import { getUnprojectedVisibility } from '../../index.js';
+import { getUnprojectedVisibility } from '../../dom/visibility.js';
 
 import { fadeMarker } from './crossfade.js';
 import { modalUsesVerticalBars } from './modal.js';

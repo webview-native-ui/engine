@@ -1,7 +1,7 @@
 import type { CoveredSnapshots } from '../shared/covered-snapshot.js';
 
-export { usesOverlayBackdrop as usesCoveredBackground } from '../../index.js';
-import { usesOverlayBackdrop as usesCoveredBackground } from '../../index.js';
+import { usesOverlayBackdrop as usesCoveredBackground } from '../../dom/overlays.js';
+export { usesCoveredBackground };
 
 /** The prepared image is optional; Ionic presentation never waits for it. */
 export const coverOverlayBackground = (element: HTMLElement, snapshots: CoveredSnapshots) => {

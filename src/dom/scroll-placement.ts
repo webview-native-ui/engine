@@ -1,6 +1,6 @@
 import type { ScrollPlacement as NativeUIScrollPlacement } from '../types.js';
 type Identify = (element: HTMLElement) => string;
-import { projectionAncestors } from './geometry.js';
+import { clipsOverflow, projectionAncestors } from './geometry.js';
 const frame = ({ x, y, width, height }: DOMRect) => ({ x, y, width, height });
 
 const viewportFrame = (element: HTMLElement, style: CSSStyleDeclaration) => {
@@ -38,8 +38,8 @@ export const readScrollPlacement = (element: HTMLElement, owner: HTMLElement, id
       return;
     if (i === 0) continue;
     if (style.scrollbarGutter && style.scrollbarGutter !== 'auto') return;
-    const clipsX = /^(auto|scroll|hidden|clip)$/.test(style.overflowX);
-    const clipsY = /^(auto|scroll|hidden|clip)$/.test(style.overflowY);
+    const clipsX = clipsOverflow(style.overflowX);
+    const clipsY = clipsOverflow(style.overflowY);
     // Nested moving/clipping coordinates require a separate binding; do not guess.
     if (i < index && (clipsX || clipsY)) return;
     const documentScroll = ancestor === element.ownerDocument.scrollingElement;

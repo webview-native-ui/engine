@@ -1,10 +1,7 @@
-import {
-  createNativeUpdateQueue,
-  createScrollBindings,
-  createWebProjectionSurfaces,
-  type NativeUpdateSender,
-  type OverlayChange,
-} from '../index.js';
+import type { OverlayChange } from '../dom/overlays.js';
+import { createScrollBindings } from '../dom/scroll-bindings.js';
+import { createNativeUpdateQueue, type NativeUpdateSender } from '../native/updates.js';
+import { createWebProjectionSurfaces } from '../projection/surfaces.js';
 import { enableSupportIonicOverlays, coveredIonicSurface } from '../ionic.js';
 import { movingModal, modalMotionEvent } from './shared/modal.js';
 import { coverOverlayBackground, usesCoveredBackground } from './overlays/covered-overlay.js';
@@ -73,6 +70,18 @@ import { createCrossfade, fadeMarker } from './shared/crossfade.js';
 const railPreservingOverlays = 'ion-toast, ion-popover, ion-picker';
 const verticalBarsMarker = 'data-native-ui-vertical-bars';
 const verticalBarsMemberMarker = 'data-native-ui-vertical-bars-member';
+
+const syncMarkers = (current: Set<HTMLElement>, next: Set<HTMLElement>, attribute: string) => {
+  for (const element of current) {
+    if (next.has(element)) continue;
+    element.removeAttribute(attribute);
+    current.delete(element);
+  }
+  for (const element of next) {
+    element.setAttribute(attribute, '');
+    current.add(element);
+  }
+};
 
 export const createRuntime = async (
   doc: Document,
@@ -233,10 +242,8 @@ export const createRuntime = async (
   };
   const restoreAll = () => {
     Array.from(sources.keys()).forEach((element) => restore(element));
-    verticalBarsOwners.forEach((element) => element.removeAttribute(verticalBarsMarker));
-    verticalBarsOwners.clear();
-    verticalBarsMembers.forEach((element) => element.removeAttribute(verticalBarsMemberMarker));
-    verticalBarsMembers.clear();
+    syncMarkers(verticalBarsOwners, new Set(), verticalBarsMarker);
+    syncMarkers(verticalBarsMembers, new Set(), verticalBarsMemberMarker);
   };
   const finishWaiters = (transition?: NonNullable<typeof navigation.current>) => {
     waiters = waiters.filter((waiter) => {
@@ -574,6 +581,11 @@ export const createRuntime = async (
     // Native popovers retain their controls synchronously. Only the Web route reaches here.
     imagesFor(topModal(doc))?.begin();
   };
+  const flushActivations = () => {
+    const received = pendingActivations;
+    pendingActivations = [];
+    received.forEach(activate);
+  };
   const sync = async (send: NativeUpdateSender) => {
     followImageMotion();
     for (const modal of projectionSurfaces.keys()) {
@@ -658,9 +670,7 @@ export const createRuntime = async (
           }
           actions = new Map(acknowledged.flatMap((candidate) => Array.from(candidate.actions)));
           lastSnapshot = '';
-          const received = pendingActivations;
-          pendingActivations = [];
-          received.forEach(activate);
+          flushActivations();
           if (tabActivationPages.size) finishWaiters();
           if (updateQueue.dirty) return;
         }
@@ -831,15 +841,15 @@ export const createRuntime = async (
       const unconfirmedScroll = scrollBindings.unconfirmed(candidates, acquiringScroll);
       if (unconfirmedScroll.size) schedule();
       if (stopped || !result || (retentions.size && !manualSuspensions.size)) return;
+      const rejectedByNative = (candidate: Candidate) => result.rejectedControls?.includes(candidate.control.id);
       if (transition && navigation.current === transition && result.toolbarTransition === transition.id) {
         transition.native = true;
         navigation.mask(
-          transition.destination.filter((candidate) => !result.rejectedControls?.includes(candidate.control.id)),
+          transition.destination.filter((candidate) => !rejectedByNative(candidate)),
           true,
         );
       }
-      if (transition && navigation.current === transition)
-        navigation.unmask(transition.destination.filter((candidate) => result.rejectedControls?.includes(candidate.control.id)));
+      if (transition && navigation.current === transition) navigation.unmask(transition.destination.filter(rejectedByNative));
       if (`${win.innerWidth}:${win.innerHeight}` !== size) {
         lastSnapshot = '';
         schedule();
@@ -853,7 +863,7 @@ export const createRuntime = async (
       if (result.rejectedControls?.some((id) => navigation.current?.frozen.some((candidate) => candidate.control.id === id)))
         navigation.clear();
       for (const candidate of candidates) {
-        if (result.rejectedControls?.includes(candidate.control.id)) {
+        if (rejectedByNative(candidate)) {
           diagnose(
             'native-rejected: the native renderer rejected this source; check decoded props, placement, and device support.',
             candidate.element,
@@ -876,19 +886,14 @@ export const createRuntime = async (
       const currentSources = new Set([...currentCandidates.flatMap(candidateSources), ...(verticalGesture?.sources ?? [])]);
       const accepted = candidates.filter(
         (candidate) =>
-          !result.rejectedControls?.includes(candidate.control.id) &&
+          !rejectedByNative(candidate) &&
           current.get(candidate.element) === signatures.get(candidate.element) &&
           (!candidate.scrollElement || !unconfirmedScroll.has(candidate.scrollElement)),
       );
       accepted.forEach((candidate) => setRejected(candidate.element, false));
-      const acceptedVerticalBarsOwners = new Set(
-        accepted.filter((candidate) => candidate.control.placement === 'vertical-bars').map((candidate) => candidate.element),
-      );
-      const acceptedVerticalBarsMembers = new Set(
-        accepted
-          .filter((candidate) => candidate.control.placement === 'vertical-bars')
-          .flatMap((candidate) => Array.from(candidate.actions.values())),
-      );
+      const verticalBars = accepted.filter((candidate) => candidate.control.placement === 'vertical-bars');
+      const acceptedVerticalBarsOwners = new Set(verticalBars.map((candidate) => candidate.element));
+      const acceptedVerticalBarsMembers = new Set(verticalBars.flatMap((candidate) => Array.from(candidate.actions.values())));
       const invalidated = candidates.length !== accepted.length;
       renderedSnapshot = snapshot;
       acceptedRevision = result.revision;
@@ -900,24 +905,8 @@ export const createRuntime = async (
       // source needs to return to Web; new sources still require an exact ack.
       for (const element of sources.keys())
         if (!currentSources.has(element)) restore(element, committingNavigation && navigation.owns(element));
-      for (const element of verticalBarsOwners) {
-        if (acceptedVerticalBarsOwners.has(element)) continue;
-        element.removeAttribute(verticalBarsMarker);
-        verticalBarsOwners.delete(element);
-      }
-      for (const element of acceptedVerticalBarsOwners) {
-        element.setAttribute(verticalBarsMarker, '');
-        verticalBarsOwners.add(element);
-      }
-      for (const element of verticalBarsMembers) {
-        if (acceptedVerticalBarsMembers.has(element)) continue;
-        element.removeAttribute(verticalBarsMemberMarker);
-        verticalBarsMembers.delete(element);
-      }
-      for (const element of acceptedVerticalBarsMembers) {
-        element.setAttribute(verticalBarsMemberMarker, '');
-        verticalBarsMembers.add(element);
-      }
+      syncMarkers(verticalBarsOwners, acceptedVerticalBarsOwners, verticalBarsMarker);
+      syncMarkers(verticalBarsMembers, acceptedVerticalBarsMembers, verticalBarsMemberMarker);
       acquiringSources = new Set(accepted.flatMap(candidateSources));
       if (acceptedVerticalBarsOwners.size)
         win.dispatchEvent(new CustomEvent('nativeUIVerticalBarsAcquire', { detail: { instant: handoffInstant } }));
@@ -942,9 +931,7 @@ export const createRuntime = async (
       }
       acquiringSources = undefined;
       // Transfer DOM ownership before retiring the image; partial/rejected acknowledgements keep it.
-      const restoredIDs = accepted
-        .filter((candidate) => !result.rejectedControls?.includes(candidate.control.id))
-        .map((candidate) => candidate.control.id);
+      const restoredIDs = accepted.map((candidate) => candidate.control.id);
       projectionSurfaces.updated(snapshot.coveredSnapshotToken, restoredIDs, snapshot.revision);
       if (!updateQueue.dirty && !invalidated) search.settle((element) => Array.from(pages).some((page) => page.contains(element)));
       // Native has acknowledged this rendered snapshot even when a concurrent DOM
@@ -952,7 +939,7 @@ export const createRuntime = async (
       // keep that snapshot available if navigation starts before the next update.
       acknowledged = candidates.filter(
         (candidate) =>
-          !result.rejectedControls?.includes(candidate.control.id) &&
+          !rejectedByNative(candidate) &&
           (!candidate.scrollElement || !unconfirmedScroll.has(candidate.scrollElement)) &&
           candidateSources(candidate).some((source) => sources.has(source)),
       );
@@ -979,9 +966,7 @@ export const createRuntime = async (
       if (snapshot.modalAnimation && !invalidated && !result.rejectedControls?.length && !result.rejectedSearches?.length)
         playingModalAnimation = snapshot.modalAnimation.id;
       if (committingNavigation && !invalidated) navigation.clear();
-      const received = pendingActivations;
-      pendingActivations = [];
-      received.forEach(activate);
+      flushActivations();
       // Navigation only needs its acknowledged handoff. Unrelated refreshes and
       // fades may continue without holding the page at its starting position.
       // An earlier lifecycle snapshot may finish after endpoint preparation. It

@@ -1,4 +1,4 @@
-import { getOverlayCoordinator } from '../../index.js';
+import { getOverlayCoordinator } from '../../dom/overlays.js';
 import { enableSupportIonicOverlays } from '../../ionic.js';
 import type { NativeUIOptions, NativeUIPlugin } from '../definitions.js';
 import { bounded, boundedListener } from '../shared/bridge.js';
