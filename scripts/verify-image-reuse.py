@@ -28,12 +28,12 @@ with tempfile.TemporaryDirectory(prefix='native-pipeline-') as folder:
     capture = (root / 'ios/Sources/WebViewNativeUIEngine/CoveredSnapshots.swift').read_text()
     capture = replace_once(capture, '        let groups = NativeUICapturePlanner.plan', '        rasterCaptures += 1\n        let groups = NativeUICapturePlanner.plan')
     capture = replace_once(capture, 'try png.write(to: file, options: .atomic)', 'pipelineCounterLock.lock(); pngWrites += 1; pipelineCounterLock.unlock()\n                                try png.write(to: file, options: .atomic)')
-    capture = replace_once(capture, 'let image = UIImage(cgImage: decoded', 'pipelineCounterLock.lock(); nativeDecodes += 1; pipelineCounterLock.unlock()\n                                let image = UIImage(cgImage: decoded')
     capture = replace_once(capture, '        let comparePixels = job != nil', '        pipelineStage("acquired")\n        let comparePixels = job != nil')
     capture = replace_once(capture, '            let rawPixels = comparePixels', '            pipelineStage("processing")\n            let rawPixels = comparePixels')
     (folder / 'Capture.swift').write_text(capture)
     encoder = (root / 'ios/Sources/WebViewNativeUIEngine/NativeUIPngEncoder.swift').read_text()
     encoder = replace_once(encoder, '        let bounds = image.extent', '        pipelineCounterLock.lock(); pngEncodes += 1; pipelineCounterLock.unlock()\n        let bounds = image.extent')
+    encoder = replace_once(encoder, '        guard let png = fallbackContext', '        pipelineCounterLock.lock(); nativeDecodes += 1; pipelineCounterLock.unlock()\n        guard let png = fallbackContext')
     (folder / 'Encoder.swift').write_text(encoder)
     library = root / 'native/artifacts/NativeUIPng.xcframework/ios-arm64_x86_64-simulator/libnative_ui_png.a'
     target = platform.machine() + '-apple-ios15.0-simulator'
@@ -65,7 +65,8 @@ with tempfile.TemporaryDirectory(prefix='native-pipeline-') as folder:
             rows = {x['stage']: x for x in data['checkpoints']}
             cold = rows['empty-cache']
             assert cold['captures'] == 1 and cold['files'] == 12, data
-            for key in ('encodes', 'writes', 'nativeDecodes', 'fileReads', 'decodes'):
+            assert all(row['nativeDecodes'] == 0 for row in rows.values()), data
+            for key in ('encodes', 'writes', 'fileReads', 'decodes'):
                 assert cold[key] == 12, (key, data)
                 assert rows['content-changed'][key] == 24, (key, data)
                 assert rows['partial-update'][key] == 25, (key, data)
