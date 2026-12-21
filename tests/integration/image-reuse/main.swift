@@ -124,6 +124,7 @@ class Screen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
                 self.record(["action": "failed", "phase": "graphics-warmup", "error": "warmup images survived reset"])
                 return
             }
+            self.snapshots.observeInteractions(self.web.window!) { _ in }
             self.graphicsWarmupMs = (CACurrentMediaTime() - started) * 1000
             pipelineCounterLock.lock()
             rasterCaptures = 0; pngEncodes = 0; pngWrites = 0; nativeDecodes = 0; fileReads = 0
@@ -179,7 +180,7 @@ class Screen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
         }
         if action == "content" {
             var config = controls[0].configuration
-            config?.title = "Updated"
+            config?.title = controls[0].configuration?.title == "Updated" ? "Home" : "Updated"
             controls[0].configuration = config
             complete([:]); return
         }

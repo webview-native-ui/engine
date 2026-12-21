@@ -321,10 +321,12 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
             }
             const url = projectionURL(part.url);
             const reusable =
-              result?.reused === true && cached?.data.parts[index]?.url === part.url && cached.scopes[index]?.element === target
+              (result?.reused === true || part.reused === true) &&
+              cached?.data.parts[index]?.url === part.url &&
+              cached.scopes[index]?.element === target
                 ? cached.images[index]
                 : undefined;
-            // Native view-cache hits keep their immutable URL. Reuse the completed
+            // Native can reuse individual immutable files. Reuse the completed
             // image without another file request or decode, even with a new token.
             if (reusable?.complete && reusable.naturalWidth > 0 && reusable.src === url) {
               images.push(reusable);
