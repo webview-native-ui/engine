@@ -36,7 +36,13 @@ export interface PreparedWebProjection {
   reused?: boolean;
   timing?: { waitMs: number; acquisitionMs: number; processingMs: number };
   /** anchorBounds locates the renderer’s layout anchor within the image crop, in viewport units. */
-  parts: (Frame & { ids: string[]; url: string; anchorBounds?: Frame })[];
+  parts: (Frame & {
+    ids: string[];
+    url: string;
+    /** This immutable file was reused even if other parts changed. */
+    reused?: boolean;
+    anchorBounds?: Frame;
+  })[];
 }
 /** Each action carries only the fields required by that phase of handoff. */
 export type WebProjectionRequest =

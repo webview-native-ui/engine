@@ -1045,13 +1045,15 @@ test('inner multiple parts retain overlap order and remove every node', async ({
     const w = window as any,
       source = document.querySelector('#source')!,
       r = source.getBoundingClientRect();
+    w.adoptions = 0;
+    window.addEventListener('parts:sources-change', () => w.adoptions++);
     w.manager = await w.createProjection(source, 'parts', async (req: any) =>
       req.action === 'prepare'
         ? {
-            token: 'parts',
+            token: `parts-${w.adoptions}`,
             parts: [
-              { ids: ['a'], url: 'file:///red.png', x: r.x, y: r.y, width: 120, height: 40 },
-              { ids: ['b'], url: 'file:///ad.png', x: r.x + 20, y: r.y, width: 120, height: 40 },
+              { ids: ['a'], url: 'file:///red.png', reused: w.adoptions > 0, x: r.x, y: r.y, width: 120, height: 40 },
+              { ids: ['b'], url: `file:///${w.adoptions}/ad.png`, x: r.x + 20, y: r.y, width: 120, height: 40 },
             ],
           }
         : { shown: true },
@@ -1062,6 +1064,19 @@ test('inner multiple parts retain overlap order and remove every node', async ({
     );
   });
   await expect(page.locator('img[data-native-ui-projection-image]')).toHaveCount(2);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.front = document.querySelectorAll('img[data-native-ui-projection-image]')[1];
+    w.manager.changed();
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).adoptions)).toBe(2);
+  await expect(page.locator('img[data-native-ui-projection-image]')).toHaveCount(2);
+  expect(
+    await page
+      .locator('img[data-native-ui-projection-image]')
+      .last()
+      .evaluate((image) => image === (window as any).front),
+  ).toBe(true);
   await page.evaluate(() => (window as any).manager.begin());
   await expect(page.locator('img[data-native-ui-projection-image]').last()).toHaveCSS('opacity', '1');
   expect(await page.locator('img[data-native-ui-projection-image]').last().getAttribute('src')).toContain('red');

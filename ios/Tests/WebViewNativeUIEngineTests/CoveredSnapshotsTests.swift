@@ -75,7 +75,7 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         let snapshots = NativeUICoveredSnapshots()
         snapshots.observeInteractions(window) { _ in }
         defer { snapshots.reset(); window.isHidden = true }
-        func capture(_ id: String, owner: String = "a", release: String? = nil) async -> [String: Any] {
+        func capture(_ id: String, owner: String = "a", release: String? = nil, afterPin: () -> Void = {}) async -> [String: Any] {
             await withCheckedContinuation { continuation in
                 snapshots.prepare(frames: { ["button": CGRect(x: 40, y: 100, width: 60, height: 44),
                                              "bottom": CGRect(x: 40, y: 550, width: 60, height: 44)] },
@@ -83,10 +83,15 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
                     continuation.resume(returning: $0)
                 }
                 snapshots.pinBeforeInteraction()
+                afterPin()
                 if let release { snapshots.release(release) }
             }
         }
-        func url(_ result: [String: Any]) -> URL { URL(string: (result["parts"] as! [[String: Any]])[0]["url"] as! String)! }
+        func url(_ result: [String: Any], _ id: String = "button") -> URL {
+            let parts = result["parts"] as! [[String: Any]]
+            let part = parts.first { $0["ids"] as? [String] == [id] }!
+            return URL(string: part["url"] as! String)!
+        }
         let first = await capture("first")
         let firstURL = url(first)
         snapshots.invalidateAcquisition(owner: "a")
@@ -99,17 +104,32 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         XCTAssertEqual(otherOwner["reused"] as? Bool, false)
         XCTAssertNotEqual(url(otherOwner), firstURL)
         window.pattern = true
+        // Reject a mixed capture after drawing. Only its new file may be removed.
+        let directory = firstURL.deletingLastPathComponent()
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        let stale = await capture("stale") { web.transform = CGAffineTransform(translationX: 1, y: 0) }
+        web.transform = .identity
+        XCTAssertNil(stale["token"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), files.sorted())
         let changed = await capture("changed")
         XCTAssertEqual(changed["reused"] as? Bool, false)
         XCTAssertNotEqual(url(changed), firstURL)
+        XCTAssertEqual(url(changed, "bottom"), url(first, "bottom"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: firstURL.path), "Keep the old image until its owner releases it")
         snapshots.release(same["token"] as! String)
         XCTAssertFalse(FileManager.default.fileExists(atPath: firstURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url(changed, "bottom").path))
         let changedAgain = await capture("changed-again")
         XCTAssertEqual(changedAgain["reused"] as? Bool, true)
         XCTAssertEqual(url(changedAgain), url(changed))
         window.bottomPatch = true
-        let bottomChanged = await capture("bottom-changed")
+        snapshots.release(changed["token"] as! String)
+        let bottomChanged = await capture("bottom-changed", release: changedAgain["token"] as? String)
+        XCTAssertEqual(url(bottomChanged), url(changedAgain))
+        XCTAssertNotEqual(url(bottomChanged, "bottom"), url(changedAgain, "bottom"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url(bottomChanged).path))
+        snapshots.release(bottomChanged["token"] as! String)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url(bottomChanged).path))
         XCTAssertEqual(bottomChanged["reused"] as? Bool, false, "A change in either crop prevents whole-capture reuse")
     }
 

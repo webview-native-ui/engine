@@ -99,6 +99,13 @@ async function run() {
   manager.changed();
   await wait('changed-adoption', () => adoptions > previous);
   await record('content-changed');
+  // The previous capture now has a pixel baseline at the current geometry.
+  const before = adoptions;
+  await send({ action: 'content' });
+  revision++;
+  manager.changed();
+  await wait('partial-adoption', () => adoptions > before);
+  await record('partial-update');
   await manager.destroy();
   await send({ action: 'reset' });
   await record('destroy-reset');

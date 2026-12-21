@@ -68,10 +68,12 @@ with tempfile.TemporaryDirectory(prefix='native-pipeline-') as folder:
             for key in ('encodes', 'writes', 'nativeDecodes', 'fileReads', 'decodes'):
                 assert cold[key] == 12, (key, data)
                 assert rows['content-changed'][key] == 24, (key, data)
+                assert rows['partial-update'][key] == 25, (key, data)
             for stage in ('same-content-three-prepares', 'entry-return'):
                 for key in ('captures', 'encodes', 'writes', 'nativeDecodes', 'fileReads', 'decodes'):
                     assert rows[stage][key] == cold[key], (stage, key, data)
             assert rows['content-changed']['captures'] == 2, data
+            assert rows['partial-update']['captures'] == 3 and rows['partial-update']['files'] == 12, data
             assert rows['destroy-reset']['files'] == 0, data
             print(json.dumps(data, indent=2))
             break

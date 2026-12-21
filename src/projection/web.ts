@@ -321,10 +321,12 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
             }
             const url = projectionURL(part.url);
             const reusable =
-              result?.reused === true && cached?.data.parts[index]?.url === part.url && cached.scopes[index]?.element === target
+              (result?.reused === true || part.reused === true) &&
+              cached?.data.parts[index]?.url === part.url &&
+              cached.scopes[index]?.element === target
                 ? cached.images[index]
                 : undefined;
-            // Native view-cache hits keep their immutable URL. Reuse the completed
+            // Native can reuse individual immutable files. Reuse the completed
             // image without another file request or decode, even with a new token.
             if (reusable?.complete && reusable.naturalWidth > 0 && reusable.src === url) {
               images.push(reusable);
@@ -741,6 +743,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       const box = target.getBoundingClientRect();
       target.toggleAttribute('data-native-ui-snapshot-positioned', win.getComputedStyle(target).position === 'static');
       const parent = target.shadowRoot ?? target;
+      let previous: HTMLImageElement | undefined;
       for (const index of [...indices].reverse()) {
         const element = image.images[index];
         const part = image.data.parts[index];
@@ -770,7 +773,10 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         element.style.setProperty('height', `${frame.height}px`, 'important');
         element.style.setProperty('left', '0px', 'important');
         element.style.setProperty('top', '0px', 'important');
-        if (element.parentNode !== parent) parent.insertBefore(element, null);
+        // A reused foreground image can precede a newly inserted background image.
+        if (element.parentNode !== parent || (previous && previous.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING))
+          parent.insertBefore(element, null);
+        previous = element;
         offsets.set(element, { target, frame });
       }
     }

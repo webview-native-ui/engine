@@ -504,17 +504,22 @@ public final class NativeUICoveredSnapshots {
         let pngEncoder = self.pngEncoder
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let rawPixels = comparePixels ? Self.comparisonPixels(crops.map(\.image)) : nil
-            let reused = rawPixels != nil && baseline?.rawPixels == rawPixels
-            var parts: [Part] = reused ? baseline?.parts ?? [] : []
-            if !reused { do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let workerLimit = 2
-                let smallCrops = crops.allSatisfy { ($0.image.cgImage?.width ?? 0) * ($0.image.cgImage?.height ?? 0) <= 500_000 }
-                let workerCount = smallCrops ? min(workerLimit, crops.count) : 1
+            // Only identical pixels from a geometry-checked, leased baseline can skip encoding.
+            var results = [Part?](repeating: nil, count: crops.count)
+            if let baseline, let previous = baseline.rawPixels, let rawPixels {
+                for index in crops.indices where previous[index] == rawPixels[index] {
+                    results[index] = baseline.parts[index]
+                }
+            }
+            let reusedFiles = Set(results.compactMap { $0?.file })
+            let changed = crops.indices.filter { results[$0] == nil }
+            if !changed.isEmpty, (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil {
+                let smallCrops = changed.allSatisfy { (crops[$0].image.cgImage?.width ?? 0) * (crops[$0].image.cgImage?.height ?? 0) <= 500_000 }
+                let workerCount = smallCrops ? min(2, changed.count) : 1
                 let lock = NSLock()
-                var results = [Part?](repeating: nil, count: crops.count)
                 DispatchQueue.concurrentPerform(iterations: workerCount) { worker in
-                    for index in stride(from: worker, to: crops.count, by: workerCount) {
+                    for offset in stride(from: worker, to: changed.count, by: workerCount) {
+                        let index = changed[offset]
                         autoreleasepool {
                             let crop = crops[index]
                             do {
@@ -539,12 +544,8 @@ public final class NativeUICoveredSnapshots {
                         }
                     }
                 }
-                parts = results.compactMap { $0 }
-                guard parts.count == crops.count else { throw CocoaError(.fileWriteUnknown) }
-            } catch {
-                parts.forEach { try? FileManager.default.removeItem(at: $0.file) }
-                parts = []
-            } }
+            }
+            let parts = results.compactMap { $0 }
             DispatchQueue.main.async {
                 defer {
                     if let self, let baseline {
@@ -558,7 +559,7 @@ public final class NativeUICoveredSnapshots {
                 guard let self,
                       (job.map { $0.epoch == self.epoch && ($0 === self.acquisitions[$0.owner] || $0.pinned) } ?? (self.generation == stamp && !self.touching)),
                       webView.window === window, window.bounds.size == size, webView.convert(webView.bounds, to: window) == webFrame, parts.count == crops.count else {
-                    if !reused { parts.forEach { try? FileManager.default.removeItem(at: $0.file) } }
+                    for part in parts where !reusedFiles.contains(part.file) { try? FileManager.default.removeItem(at: part.file) }
                     complete([:]); return
                 }
                 if job == nil || job === self.acquisitions[job?.owner ?? ""], views != nil, let revision = contentRevision,
@@ -568,7 +569,7 @@ public final class NativeUICoveredSnapshots {
                                                views: capturedViews ?? [], geometry: geometry, parts: parts)
                     previous?.parts.forEach(self.removeIfUnused)
                 }
-                self.deliver(parts, window: window, size: size, webFrame: webFrame, ratio: ratio, reused: reused, acquisition: job,
+                self.deliver(parts, window: window, size: size, webFrame: webFrame, ratio: ratio, reused: changed.isEmpty, reusedFiles: reusedFiles, acquisition: job,
                              rawPixels: job === self.acquisitions[job?.owner ?? ""] ? rawPixels : nil, complete: complete)
             }
         }
@@ -603,7 +604,7 @@ public final class NativeUICoveredSnapshots {
     }
 
     private func deliver(_ parts: [Part], window: UIWindow, size: CGSize, webFrame: CGRect, ratio: CGFloat, reused: Bool = false,
-                         acquisition job: Acquisition? = nil, rawPixels: [Data]? = nil, complete: ([String: Any]) -> Void) {
+                         reusedFiles: Set<URL> = [], acquisition job: Acquisition? = nil, rawPixels: [Data]? = nil, complete: ([String: Any]) -> Void) {
         if rawPixels != nil, let owner = job?.owner {
             for key in Array(captures.keys) where captures[key]?.owner == owner { captures[key]?.rawPixels = nil }
         }
@@ -611,7 +612,7 @@ public final class NativeUICoveredSnapshots {
         captures[token] = Capture(window: window, size: size, webFrame: webFrame, parts: parts, owner: job?.owner, rawPixels: rawPixels,
                                   acquisitionStartedAt: job?.acquisitionStarted, contactStartedAt: job?.contactStartedAt)
         complete(["token": token, "reused": reused, "parts": parts.map { part in
-            ["ids": part.ids, "url": part.file.absoluteString,
+            ["ids": part.ids, "url": part.file.absoluteString, "reused": reused || reusedFiles.contains(part.file),
              "x": part.frame.minX * ratio, "y": part.frame.minY * ratio,
              "width": part.frame.width * ratio, "height": part.frame.height * ratio,
              "anchorBounds": ["x": (part.anchorFrame.minX - part.frame.minX) * ratio,
