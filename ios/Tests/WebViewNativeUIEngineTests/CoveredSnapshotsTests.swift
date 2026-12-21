@@ -437,7 +437,7 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         XCTAssertTrue(surface.hitTest(point, with: HostedTouchEvent()) === sdk)
     }
 
-    @MainActor func testHostedPhotoMovesWithScrollAndRevealsBeforeOriginalHitTest() async throws {
+    @MainActor func testHostedPhotoMovesWithScrollAndRetiresOnContactOrExpiry() async throws {
         let window = SnapshotTestWindow(frame: UIScreen.main.bounds)
         window.rootViewController = UIViewController(); window.makeKeyAndVisible()
         let parent = window.rootViewController!.view!
@@ -481,6 +481,15 @@ final class NativeUICoveredSnapshotsTests: XCTestCase {
         XCTAssertNil(copy.superview)
         _ = surface.hitTest(point, with: HostedTouchEvent())
         XCTAssertEqual(contacts, 2, "The restoration lease must be retired exactly once")
+
+        // Without a painted acknowledgement or contact, the hosted copy must also expire.
+        XCTAssertTrue(snapshots.cover(token, in: web, views: [control], transient: true))
+        let pending = try XCTUnwrap(surface.subviews.compactMap { $0 as? UIImageView }.first)
+        XCTAssertTrue(control.isHidden)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertFalse(control.isHidden)
+        XCTAssertNil(pending.superview)
+        XCTAssertTrue(snapshots.identifiers(for: token).isEmpty)
     }
 
     @MainActor func testMovingSurfaceSharesEntryAndReturnCovers() async throws {
