@@ -132,10 +132,11 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     JSON.stringify(
       candidates.map((candidate) => {
         if (!scopeIDs.has(candidate.scope)) scopeIDs.set(candidate.scope, ++scopeSerial);
+        // A child moving within a shared scope still changes the captured layout.
+        const positionIndependent =
+          !!callbacks.opaqueUnderlay || (!!callbacks.imageSurface && candidate.element === candidate.scope.element);
         const origin =
-          callbacks.transient && !callbacks.opaqueUnderlay && !callbacks.imageSurface
-            ? candidate.scope.element.getBoundingClientRect()
-            : undefined;
+          callbacks.transient && !positionIndependent && !ownershipOnly ? candidate.scope.element.getBoundingClientRect() : undefined;
         const relative = origin
           ? { ...candidate, control: { ...candidate.control, x: candidate.control.x - origin.x, y: candidate.control.y - origin.y } }
           : candidate;
@@ -156,7 +157,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
           scopeIDs.get(candidate.scope),
           ownershipOnly
             ? [candidate.control.id, candidate.control.kind, candidate.control.placement]
-            : layout(reusable, !!callbacks.opaqueUnderlay || !!callbacks.imageSurface),
+            : layout(reusable, positionIndependent),
           (candidate.sources ?? [candidate.element]).map(sourceIdentity),
         ];
       }),
@@ -618,7 +619,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   let preparedKeys = new WeakMap<HTMLElement, string>();
   const offsets = new Map<
     HTMLImageElement,
-    { target: HTMLElement; frame: Frame; scale?: { x: number; y: number }; releaseClip?: () => void }
+    { target: HTMLElement; frame: Frame; index: number; scale?: { x: number; y: number }; releaseClip?: () => void }
   >();
   const setImageVisible = (element: HTMLImageElement, visible: boolean) => {
     const placement = offsets.get(element);
@@ -636,19 +637,21 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
     offsets.clear();
   };
   const parked = new Map<HTMLImageElement, { parent: Node; next: ChildNode | null }>();
-  const parkImages = (image: Prepared, frames: Frame[]) => {
+  const parkImages = (frames: Frame[]) => {
     const layer = callbacks.imageSurface;
     if (!layer?.isConnected) return;
-    image.images.forEach((element, index) => {
+    // render registers offsets in paint order, reversing parts only within each target.
+    for (const [element, { index }] of offsets) {
       if (!parked.has(element) && element.parentNode) parked.set(element, { parent: element.parentNode, next: element.nextSibling });
       layer.append(element);
       const frame = frames[index];
       for (const [property, value] of Object.entries({ left: frame.x, top: frame.y, width: frame.width, height: frame.height }))
         element.style.setProperty(property, `${value}px`, 'important');
-    });
+    }
   };
   const unparkImages = () => {
-    for (const [element, saved] of parked) {
+    // Restore each saved next sibling before the node that points to it.
+    for (const [element, saved] of [...parked].reverse()) {
       if (saved.parent.isConnected) saved.parent.insertBefore(element, saved.next?.parentNode === saved.parent ? saved.next : null);
       element.style.setProperty('left', '0px', 'important');
       element.style.setProperty('top', '0px', 'important');
@@ -777,7 +780,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         if (element.parentNode !== parent || (previous && previous.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING))
           parent.insertBefore(element, null);
         previous = element;
-        offsets.set(element, { target, frame });
+        offsets.set(element, { target, frame, index });
       }
     }
     image.parents = image.scopes.map((scope) => scope.element.parentNode);
@@ -868,7 +871,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
           handoff = { phase: 'image', image };
           render();
           updateOffsets();
-          parkImages(image, entryParts);
+          parkImages(entryParts);
         }
         win.cancelAnimationFrame(paintFrame);
         // rAF callbacks run before paint. Cross a paint boundary before retiring
@@ -922,7 +925,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         if (!frame) return part;
         return { ...part, ...imageFrameAtAnchor(image.data.parts[index], frame) };
       });
-      parkImages(image, parts);
+      parkImages(parts);
       // Translation changes placement, not pixels. Keep the pre-interaction
       // image until its replacement is ready; resizing still invalidates it.
       if (
