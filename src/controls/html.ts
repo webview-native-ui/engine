@@ -1,5 +1,5 @@
 import { getProjectionState } from './shared/covered-source.js';
-import { fitsClip } from './shared/clipping.js';
+import { fitsClip } from '../dom/geometry.js';
 import type { NativeUIRuntimeOptions, NativeUIRuntimeHandle } from './definitions.js';
 import { appendItem, createCandidate, type Candidate, type Identify } from './shared/candidate.js';
 import { marker, unprojected, visible } from './shared/dom.js';

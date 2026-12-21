@@ -1,6 +1,6 @@
-import { readScrollPlacement } from './shared/scroll-placement.js';
-import { fitsClip } from './shared/clipping.js';
-export { projectionAncestors as extensionAncestors } from './shared/clipping.js';
+import { readScrollPlacement } from '../dom/scroll-placement.js';
+import { fitsClip } from '../dom/geometry.js';
+export { projectionAncestors as extensionAncestors } from '../dom/geometry.js';
 import type { Candidate, Identify } from './shared/candidate.js';
 import { frame, isDark, visible } from './shared/dom.js';
 import { iconSource, type createIconRenderer } from './shared/icons.js';

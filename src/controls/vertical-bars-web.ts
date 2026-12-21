@@ -1,4 +1,4 @@
-import { getUnprojectedVisibility } from '../index.js';
+import { getUnprojectedVisibility } from '../dom/visibility.js';
 
 import { enableSupportIonicOverlays } from '../ionic.js';
 import { getProjectionState } from './shared/covered-source.js';

@@ -1,3 +1,4 @@
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs';
@@ -51,6 +52,15 @@ try {
   const integration = await import(pathToFileURL(join(directory, 'package/dist/integration/index.js')));
   assert.equal(typeof controls.createNativeUI, 'function');
   assert.equal(typeof integration.suspendNativeUI, 'function');
+  // Defining an extension alone must not pull in the controls runtime.
+  const definition = await build({
+    stdin: { contents: "export { defineNativeUI } from './dist/controls/index.js'", resolveDir: join(directory, 'package') },
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+  });
+  assert(definition.outputFiles[0].contents.length < 1024, 'Keep standalone defineNativeUI below 1 KiB');
   console.log('npm archive: exports, native resources and license verified');
 } finally {
   rmSync(directory, { recursive: true, force: true });
