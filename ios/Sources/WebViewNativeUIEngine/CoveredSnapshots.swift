@@ -645,7 +645,7 @@ public final class NativeUICoveredSnapshots {
             copy.isUserInteractionEnabled = false
             copy.isAccessibilityElement = false
             parent.insertSubview(copy, aboveSubview: view)
-            restoration = (token, [copy], true)
+            trackRestoration(token, views: [copy], entry: true)
         } else if !restore(in: webView, token: token, frames: frames, entry: true) { return false }
         if !transient { coveringToken = token }
         hide(views, for: token)
@@ -720,13 +720,17 @@ public final class NativeUICoveredSnapshots {
             window.addSubview(view)
             return view
         }
+        trackRestoration(token, views: views, entry: entry)
+        return true
+    }
+
+    private func trackRestoration(_ token: String, views: [UIImageView], entry: Bool) {
         restoration = (token, views, entry)
         // A lost cleanup message must never leave an obsolete cover on live UI.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard self?.restoration?.views.first === views.first else { return }
             if entry { self?.release(token) } else { self?.clearRestoration() }
         }
-        return true
     }
 
     public func retireCopy(_ token: String, entry: Bool = true) {
