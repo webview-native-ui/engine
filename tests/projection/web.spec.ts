@@ -1084,6 +1084,53 @@ test('inner multiple parts retain overlap order and remove every node', async ({
   await expect(page.locator('img[data-native-ui-projection-image]')).toHaveCount(0);
 });
 
+test('overlapping images retain their order within and across hosts during a transfer', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(async () => {
+    const w = window as any;
+    const first = document.querySelector('#source')!;
+    const second = document.querySelector<HTMLElement>('#other')!;
+    const { x, y, width, height } = first.getBoundingClientRect();
+    second.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+    const sources = [first, first, second].map((element, index) => ({
+      scope: w.engine.createWebProjectionScope(element, 'layers'),
+      element,
+      control: { id: String(index), x: x + index * 10, y, width, height },
+    }));
+    w.manager = await w.engine.createWebProjectionBatch(
+      {
+        listen: async () => ({ remove() {} }),
+        send: async (request: any) => {
+          if (request.action === 'prepare')
+            return {
+              token: 'layers',
+              parts: sources.map(({ control: { id, ...frame } }) => ({ ids: [id], url: `file:///${id}.png`, ...frame })),
+            };
+          if (request.action === 'painted') await new Promise((resolve) => (w.finishPaint = resolve));
+          return { shown: true };
+        },
+      },
+      { wake() {}, blocked: () => false, transient: true, imageSurface: document.body },
+    );
+    w.manager.consider(1, sources);
+  });
+  const images = 'img[data-native-ui-projection-image]';
+  await expect(page.locator(images)).toHaveCount(3);
+  await page.evaluate((selector) => {
+    const w = window as any;
+    w.order = Array.from(document.querySelectorAll(selector));
+    w.manager.begin();
+  }, images);
+  await page.waitForFunction(() => !!(window as any).finishPaint);
+  const order = () => page.locator(images).evaluateAll((nodes) => nodes.map((node) => (window as any).order.indexOf(node)));
+  await expect(page.locator(`body > ${images}`)).toHaveCount(3);
+  expect(await order()).toEqual([0, 1, 2]);
+  await page.evaluate(() => (window as any).finishPaint());
+  await expect(page.locator(`#source > ${images}`)).toHaveCount(2);
+  expect(await order()).toEqual([0, 1, 2]);
+  await destroyProjection(page);
+});
+
 for (const scenario of ['fractional-rtl', 'nested-scroll', 'parent-scale', 'host-scale', 'slot'])
   test(`inner coordinates ${scenario}`, async ({ page }) => {
     await boot(page);
@@ -1216,20 +1263,21 @@ for (const rectNoise of [0, 0.00001525878906])
     await destroyProjection(page);
   });
 
-test('moving a source within a fixed transient scope invalidates its old image layout', async ({ page }) => {
-  await prepare(page, { shared: true, captureDelayMs: 50, transient: true });
-  await page.evaluate(() => {
-    const w = window as any;
-    w.interact({ active: true });
-    const source = document.querySelector<HTMLElement>('#source')!;
-    source.style.transform = 'translateY(90px)';
-    w.source.control.y = source.getBoundingClientRect().y;
-    w.manager.consider(++w.revision, [w.source]);
-    w.manager.begin();
+for (const webSurface of [false, true])
+  test(`moving a source within a fixed transient scope invalidates its old image layout (webSurface: ${webSurface})`, async ({ page }) => {
+    await prepare(page, { shared: true, webSurface, captureDelayMs: 50, transient: true });
+    await page.evaluate(() => {
+      const w = window as any;
+      w.interact({ active: true });
+      const source = document.querySelector<HTMLElement>('#source')!;
+      source.style.transform = 'translateY(90px)';
+      w.source.control.y = source.getBoundingClientRect().y;
+      w.manager.consider(++w.revision, [w.source]);
+      w.manager.begin();
+    });
+    expect(await page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'cover'))).toEqual([]);
+    await destroyProjection(page);
   });
-  expect(await page.evaluate(() => (window as any).calls.filter((c: any) => c.action === 'cover'))).toEqual([]);
-  await destroyProjection(page);
-});
 
 for (const delayed of [false, true]) {
   test(`release acknowledgement (delayed: ${delayed}) preserves pixels and bounds buffers`, async ({ page }) => {
