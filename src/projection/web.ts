@@ -743,6 +743,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
       const box = target.getBoundingClientRect();
       target.toggleAttribute('data-native-ui-snapshot-positioned', win.getComputedStyle(target).position === 'static');
       const parent = target.shadowRoot ?? target;
+      let previous: HTMLImageElement | undefined;
       for (const index of [...indices].reverse()) {
         const element = image.images[index];
         const part = image.data.parts[index];
@@ -772,7 +773,10 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
         element.style.setProperty('height', `${frame.height}px`, 'important');
         element.style.setProperty('left', '0px', 'important');
         element.style.setProperty('top', '0px', 'important');
-        if (element.parentNode !== parent) parent.insertBefore(element, null);
+        // A reused foreground image can precede a newly inserted background image.
+        if (element.parentNode !== parent || (previous && previous.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING))
+          parent.insertBefore(element, null);
+        previous = element;
         offsets.set(element, { target, frame });
       }
     }
