@@ -1,5 +1,6 @@
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { observeVerticalBarsModals } from '../../src/controls/shared/modal';
+import { createTabBarWidths } from '../../src/controls/shared/tab-bar-width';
 import { createRuntime } from '../../src/controls/runtime';
 import type { NativeUIConnection } from '../../src/controls/shared/connection';
 import { suspendNativeUI } from '../../src/integration';
@@ -146,6 +147,7 @@ test('navigation retains the acknowledged native toolbar without exposing either
   ack();
   await vi.waitFor(() => expect(next.hasAttribute('data-native-ui-projected')).toBe(true));
   expect(next.hasAttribute('data-native-ui-navigation-source')).toBe(false);
+  expect(old.hasAttribute('data-native-ui-projected')).toBe(false);
   expect(f.snapshots.at(-1)?.transitionDuration).toBe(0);
   const after = f.snapshots.at(-1)!;
   f.listeners.get('activate')!({ id: after.controls[0].items[0].id, revision: after.revision, sequence: 2 });
@@ -285,7 +287,7 @@ test('a DOM mutation during acknowledgement does not discard the still-visible t
 });
 
 test.each(['Modal', 'Popover', 'Alert', 'ActionSheet'])(
-  '%s interrupts a retained toolbar and restores the destination after dismissal',
+  '%s suppresses navigation pixels without releasing its Native owner',
   async (name) => {
     const f = await fixture();
     const release = await f.start();
@@ -294,7 +296,7 @@ test.each(['Modal', 'Popover', 'Alert', 'ActionSheet'])(
     overlay.dispatchEvent(new CustomEvent(`ion${name}WillPresent`, { bubbles: true }));
     await vi.waitFor(() => expect(f.snapshots.at(-1)?.controls).toEqual([]));
     expect(document.querySelector('[data-native-ui-navigation-source]')).toBeNull();
-    expect(document.querySelector('[data-native-ui-projected]')).toBeNull();
+    expect(f.leaving.querySelector('button')!.hasAttribute('data-native-ui-projected')).toBe(true);
     release();
     overlay.dispatchEvent(new CustomEvent(`ion${name}DidDismiss`, { bubbles: true }));
     overlay.remove();
@@ -492,6 +494,29 @@ test('later rejection of an already prepared incoming surface returns it to Web'
   release(true);
 });
 
+test.each([false, true])('toolbar preparation keeps retained sources concealed until completion (cancel=%s)', async (cancel) => {
+  const f = await fixture('Edit', 'Done', true);
+  const source = f.leaving.querySelector('button')!;
+  const target = f.entering.querySelector('button')!;
+  const readSource = vi.spyOn(source, 'getBoundingClientRect');
+  const revealSource = vi.spyOn(source, 'removeAttribute');
+  const revealTarget = vi.spyOn(target, 'removeAttribute');
+  const release = await f.start();
+  expect(f.snapshots.at(-1)?.toolbarTransition?.destination[0].items[0].label).toBe('Done');
+  expect(readSource).not.toHaveBeenCalled();
+  expect(revealSource.mock.calls.filter(([name]) => name === 'data-native-ui-projected')).toHaveLength(0);
+  revealTarget.mockClear();
+  target.textContent = 'Updated';
+  window.dispatchEvent(new Event('nativeUIRefresh'));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(revealSource.mock.calls.filter(([name]) => name === 'data-native-ui-projected')).toHaveLength(0);
+  expect(revealTarget.mock.calls.filter(([name]) => name === 'data-native-ui-navigation-source')).toHaveLength(0);
+  release(cancel);
+  await vi.waitFor(() => expect(f.snapshots.at(-1)?.toolbarTransition).toBeUndefined());
+  expect(f.snapshots.at(-1)?.controls[0].items[0].label).toBe(cancel ? 'Edit' : 'Updated');
+  expect((cancel ? source : target).hasAttribute('data-native-ui-projected')).toBe(true);
+});
+
 test('toolbar handoff does not measure incoming content controls', async () => {
   const f = await fixture('Edit', 'Save', true);
   const content = document.createElement('ion-content');
@@ -610,9 +635,20 @@ test.each(['replacement', 'hidden', 'viewport'] as const)('vertical swipe releas
     oldRelease(true);
     release();
     await vi.waitFor(() => expect(f.snapshots.at(-1)?.controls[0]?.items[0]?.label).toBe('Menu'));
+  } else if (boundary === 'hidden') {
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const count = f.snapshots.length;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(f.snapshots).toHaveLength(count);
+    expect(f.snapshots.at(-1)?.controls.length).toBeGreaterThan(0);
+    oldRelease(true);
+    visibility.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(f.snapshots.length).toBeGreaterThan(count));
+    expect(f.snapshots.at(-1)?.verticalBarNavigationPhase).toBeUndefined();
   } else {
-    if (boundary === 'hidden') vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    else vi.stubGlobal('visualViewport', { scale: 2, offsetTop: 0 });
+    vi.stubGlobal('visualViewport', { scale: 2, offsetTop: 0 });
     window.dispatchEvent(new Event('nativeUIRefresh'));
     await vi.waitFor(() => expect(f.snapshots.at(-1)?.controls).toEqual([]));
     expect(f.snapshots.at(-1)?.verticalBarNavigationPhase).toBeUndefined();
@@ -904,7 +940,7 @@ test('a successful synchronization restores the single retry allowance', async (
   }
 });
 
-test('a dismissing modal retires once and never reacquires while its frame moves', async () => {
+test('a dismissing modal without image support keeps Native ownership and follows its frame', async () => {
   const f = await fixture('Menu', 'Back');
   const app = document.querySelector('ion-app')!;
   app.classList.add('ios-theme-vertical-bars');
@@ -940,9 +976,7 @@ test('a dismissing modal retires once and never reacquires while its frame moves
     expect(f.snapshots.at(-1)?.verticalBarNavigation).toHaveLength(1);
   });
   modal.dispatchEvent(new CustomEvent('ionModalWillDismiss', { bubbles: true }));
-  await vi.waitFor(() => expect(f.snapshots.at(-1)?.controls).toHaveLength(0));
-  expect(f.snapshots.at(-1)?.transitionDuration).toBe(0);
-  const retired = f.snapshots.length;
+  expect(f.snapshots.at(-1)?.controls).toHaveLength(1);
   for (let i = 0; i < 5; i++) {
     content.getBoundingClientRect = () =>
       ({
@@ -958,11 +992,35 @@ test('a dismissing modal retires once and never reacquires while its frame moves
     window.dispatchEvent(new Event('nativeUIRefresh'));
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
-  expect(f.snapshots).toHaveLength(retired);
-  expect(f.leaving.querySelector('button')!.hasAttribute('data-native-ui-projected')).toBe(false);
+  await vi.waitFor(() => expect(f.snapshots.at(-1)?.verticalBarFrame?.y).toBe(300));
+  expect(f.snapshots.at(-1)?.controls).toHaveLength(1);
+  expect(f.leaving.querySelector('button')!.hasAttribute('data-native-ui-projected')).toBe(true);
   modal.dispatchEvent(new CustomEvent('ionModalDidDismiss', { bubbles: true }));
+  expect(f.leaving.querySelector('button')!.hasAttribute('data-native-ui-projected')).toBe(false);
   app.append(f.leaving, f.entering);
   modal.remove();
   await vi.waitFor(() => expect(f.snapshots.at(-1)?.controls.length).toBeGreaterThan(0));
   expect(f.snapshots.at(-1)?.transitionDuration).toBe(0);
+});
+
+test('tab width reads do not schedule native sync, but source changes still do', async () => {
+  const f = await fixture();
+  const bar = document.createElement('ion-tab-bar');
+  bar.style.width = '240px';
+  document.querySelector('ion-app')!.append(bar);
+  const widths = createTabBarWidths(document);
+  widths.apply(bar, 180);
+  try {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const schedule = vi.spyOn(window, 'requestAnimationFrame');
+    widths.measure(() => {});
+    await Promise.resolve();
+    expect(schedule).not.toHaveBeenCalled();
+    widths.measure(() => {});
+    f.leaving.querySelector('button')!.textContent = 'New label';
+    await Promise.resolve();
+    expect(schedule).toHaveBeenCalled();
+  } finally {
+    widths.clear();
+  }
 });

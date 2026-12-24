@@ -1,6 +1,6 @@
 # Shared controls for native adapters
 
-The existing Engine package also owns the control implementation used by Capacitor Native UI.
+Engine owns the Web control implementation shared by the Capacitor and Cordova Native UI adapters.
 No additional npm package or workspace is required.
 
 - `@webview-native-ui/engine`: generic projection API; unchanged dependency boundary.
@@ -12,7 +12,18 @@ An adapter creates one `createNativeUI({ plugin, getPlatform, isAvailable })` in
 for its lifetime. The plugin implements the `NativeUIPlugin` transport interface. The adapter owns
 host registration, method dispatch, listener delivery, and lifecycle hooks; Engine owns rendering,
 DOM ownership, extension acknowledgement, and teardown sequencing. Cordova can supply this same
-transport without importing Capacitor. The Cordova Native UI plugin itself is a subsequent change.
+transport without importing Capacitor. The adapters keep their native renderers and must handle the control snapshot fields they use.
+A renderer that conceals the entire native rail while its image is visible can return `supportsImageSourceIds: true`
+from `configure`. Other renderers omit this flag so the runtime removes image-owned controls from the native snapshot.
+
+Use the same instance for the standard, Ionic and vertical entry points. Pass the optional overlay factory
+to `startNativeUI` for the Ionic entry. The `/integration` entry also exports `resolveVerticalBarsLayout`
+for device placement. It reads the supplied provider and does not register a native plugin.
+
+The controls runtime manages rail image handoffs during modal presentation, scroll cancellation
+before capture, toolbar and badge rendering, and source ownership across navigation.
+`createRuntime` and `createCoveredSnapshots` are low-level exports for adapter compatibility.
+Applications should continue to use their plugin's public startup functions.
 
 SwiftPM exposes the optional `WebViewNativeUIControls` product, depending on `WebViewNativeUIEngine`.
 CocoaPods exposes `WebViewNativeUIControls` with the same dependency. Android exposes the optional

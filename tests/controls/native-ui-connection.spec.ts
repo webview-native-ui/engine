@@ -145,3 +145,23 @@ test('three timed-out handshakes exhaust recovery and late replies cannot resume
   expect(f.read).toHaveBeenCalledTimes(3);
   expect(reconcile).not.toHaveBeenCalled();
 });
+
+test('host listener teardown still runs after registration times out', async () => {
+  vi.useFakeTimers();
+  try {
+    const { boundedListener } = await import('../../src/controls/shared/bridge');
+    let complete!: (value: { remove(): Promise<void> }) => void;
+    const pending = new Promise<{ remove(): Promise<void> }>((resolve) => {
+      complete = resolve;
+    });
+    const result = expect(boundedListener(pending)).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(5001);
+    await result;
+    const remove = vi.fn(async () => {});
+    complete({ remove });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(remove).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

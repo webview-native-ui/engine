@@ -1,6 +1,8 @@
+import type { WebProjectionOptions } from '../../index.js';
+import { modalToolbarAlignment } from './modal.js';
 import type { Frame, NativeUIVerticalBarFrame } from '../definitions.js';
 
-const measurements = new WeakMap<Element, { frame: Frame; viewport: string }>();
+const measurements = new WeakMap<Element, { frame: NativeUIVerticalBarFrame; viewport: string }>();
 const viewport = (element: Element) => {
   const win = element.ownerDocument.defaultView!;
   const classes = element.closest('ion-app')?.classList;
@@ -12,13 +14,60 @@ export const validVerticalBarFrame = (frame: Frame) =>
 
 export const forgetVerticalBarFrame = (element: Element) => measurements.delete(element);
 
-export const rememberVerticalBarFrame = (element: Element, frame: Frame) => {
+export const rememberVerticalBarFrame = (element: Element, frame: NativeUIVerticalBarFrame) => {
   if (validVerticalBarFrame(frame)) measurements.set(element, { frame, viewport: viewport(element) });
 };
 
-export const verticalBarFrame = (element: Element): Frame | undefined => {
+export const verticalBarFrame = (element: Element): NativeUIVerticalBarFrame | undefined => {
   const saved = measurements.get(element);
   return saved?.viewport === viewport(element) ? saved.frame : undefined;
+};
+
+const modalRailSlot = 'native-ui-vertical-bars';
+
+/** Image targets share the dialog's transform; interactive Web fallback keeps its normal slot. */
+export const placeModalRailTarget = (target: HTMLElement, surface: HTMLElement) => {
+  if (!surface.matches('ion-modal') || !surface.shadowRoot) return;
+  if (
+    !target.inert ||
+    !surface.ownerDocument.defaultView!.getComputedStyle(surface).getPropertyValue('--ios-theme-vertical-bars-modal-toolbar-top').trim()
+  )
+    return;
+  const content = surface.shadowRoot.querySelector<HTMLElement>('[part~="content"]');
+  if (!content) return;
+  let slot = surface.shadowRoot.querySelector<HTMLSlotElement>(`slot[name="${modalRailSlot}"]`);
+  if (!slot) {
+    slot = surface.ownerDocument.createElement('slot');
+    slot.name = modalRailSlot;
+    slot.setAttribute('data-native-ui-projection-node', '');
+  }
+  if (slot.parentElement !== content) content.append(slot);
+  target.slot = modalRailSlot;
+  target.style.position = 'absolute';
+  const toolbar = modalToolbarAlignment(surface);
+  const first = target.matches('ion-buttons') ? target.querySelector('ion-button, ion-back-button, ion-menu-button') : target;
+  const height =
+    parseFloat(target.style.getPropertyValue('--native-ui-toolbar-anchor-height')) || first?.getBoundingClientRect().height || 0;
+  const top =
+    toolbar && height > 0
+      ? `max(calc(var(--ios-theme-vertical-bars-toolbar-top) - var(--ios-theme-vertical-bars-modal-offset-top, 0px)), ${toolbar.centerY - height / 2 - content.getBoundingClientRect().y}px)`
+      : 'var(--ios-theme-vertical-bars-modal-toolbar-top)';
+  target.style.top = `calc(${top} + var(--ios-theme-vertical-bars-toolbar-offset, 0px))`;
+  // Native bounds and theme edges are relative to the surface. Convert the
+  // anchors into the dialog's padding edge without accumulating offsets on rereads.
+  // Layout offsets deliberately exclude translation, scale and transform-origin.
+  // Those transforms must carry the image, rather than enter this conversion.
+  const style = surface.ownerDocument.defaultView!.getComputedStyle(content);
+  target.style.marginTop = `${-(parseFloat(style.borderTopWidth) || 0)}px`;
+  const left = content.offsetLeft + (parseFloat(style.borderLeftWidth) || 0);
+  const right = content.offsetLeft + content.offsetWidth - (parseFloat(style.borderRightWidth) || 0);
+  target.style.marginLeft = `${-left}px`;
+  target.style.marginRight = `${right - surface.clientWidth}px`;
+};
+
+export const removeEmptyModalRailSlot = (surface: HTMLElement) => {
+  const slot = surface.shadowRoot?.querySelector<HTMLSlotElement>(`slot[name="${modalRailSlot}"][data-native-ui-projection-node]`);
+  if (slot && !slot.assignedElements().length) slot.remove();
 };
 
 /** Convert the native viewport rectangle into the clone's positioning container. */
@@ -90,3 +139,33 @@ export const alignVerticalTabBar = (
   win.addEventListener('resize', stop);
   return stop;
 };
+
+const toolbarTargets = '.ios-theme-vertical-bars-toolbar-projection, .ios-theme-vertical-bars-back-button-projection';
+
+/** Native measurements define anchor size and spacing; the theme supplies placement. */
+export const createModalRailLayout =
+  (modal: HTMLElement, targetForID: (id: string) => HTMLElement | undefined): NonNullable<WebProjectionOptions['layoutFrame']> =>
+  (target, part, parts) => {
+    const bounds = part.anchorBounds;
+    if (!bounds || !target.matches(toolbarTargets)) return;
+    const toolbar = modalToolbarAlignment(modal);
+    if (!toolbar) return;
+    const first = parts
+      .filter((item) => item.anchorBounds && item.ids.some((id) => targetForID(id)?.matches(toolbarTargets)))
+      .reduce<typeof part | undefined>(
+        (first, item) => (!first || item.y + item.anchorBounds!.y < first.y + first.anchorBounds!.y ? item : first),
+        undefined,
+      );
+    if (!first?.anchorBounds) return;
+    const height = first.anchorBounds.height;
+    target.style.setProperty('--native-ui-toolbar-anchor-height', `${height}px`);
+    placeModalRailTarget(target, modal);
+    const offset = part.y + bounds.y - first.y - first.anchorBounds.y;
+    const rect = target.getBoundingClientRect();
+    return {
+      x: rect.x + (rect.width - bounds.width) / 2,
+      y: Math.max(toolbar.minimumTop, toolbar.centerY - height / 2) + offset,
+      width: bounds.width,
+      height: bounds.height,
+    };
+  };

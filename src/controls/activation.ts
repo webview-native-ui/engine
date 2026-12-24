@@ -23,6 +23,7 @@ type OverlayFactory = (
 ) => Promise<OverlayController>;
 import { createVerticalBarsWebProjection } from './vertical-bars-web.js';
 import { prehideVerticalBarsToolbarSources } from './prehide.js';
+import { getProjectionState } from './shared/covered-source.js';
 import { observeVerticalBarsModals, topModal, modalPreparing, modalPresentation } from './shared/modal.js';
 export { defineNativeUI } from './extensions.js';
 export type { NativeUIExtension, NativeUIValue } from './extensions.js';
@@ -158,8 +159,14 @@ export const createNativeUIActivation = (transport: NativeUITransport) => {
 
   const elementRtl = (element: Element): boolean => element.closest('[dir]')?.getAttribute('dir') === 'rtl';
 
-  const webProjection = (doc: Document, options: NativeUIRuntimeOptions, enabled: () => boolean = () => true) => {
-    const ionic = () => createVerticalBarsWebProjection(doc, options, () => options.verticalBars?.enabled !== false && enabled());
+  const webProjection = (
+    doc: Document,
+    options: NativeUIRuntimeOptions,
+    enabled: () => boolean = () => true,
+    suppressed: () => boolean = () => false,
+  ) => {
+    const ionic = () =>
+      createVerticalBarsWebProjection(doc, options, () => options.verticalBars?.enabled !== false && enabled(), suppressed);
     if (options.source === 'html') return createHTMLWebProjection(doc, options);
     if (options.source === 'auto') return combine(ionic(), createHTMLWebProjection(doc, options));
     return ionic();
@@ -178,6 +185,8 @@ export const createNativeUIActivation = (transport: NativeUITransport) => {
     const configuration = JSON.stringify([
       options.source ?? 'ionic',
       options.debug === true,
+      options.stopScrollOnActivate !== false,
+      options.experimentalInPlaceFilteringEnabled !== false,
       options.ionic?.auto !== false,
       options.verticalBars?.enabled !== false,
       options.verticalBars?.placement?.edge,
@@ -295,7 +304,13 @@ export const createNativeUIActivation = (transport: NativeUITransport) => {
           const ordinaryControls = (['button', 'backButton', 'tabs', 'segment', 'fab'] as const).some((kind) =>
             controlDefault(options, kind, false),
           );
-          const capabilities = await bounded(plugin.configure({ suppressScrollEdgeEffect: ordinaryControls }));
+          const capabilities = await bounded(
+            plugin.configure({
+              suppressScrollEdgeEffect: ordinaryControls,
+              stopScrollOnActivate: options.stopScrollOnActivate !== false,
+              experimentalInPlaceFilteringEnabled: options.experimentalInPlaceFilteringEnabled ?? true,
+            }),
+          );
           if (!capabilities.supported) return fallback('Native UI is unavailable on this device');
           if (capabilities.connectionState) connection = createNativeConnection(document, plugin);
           const listen = connection?.listen ?? plugin.addListener.bind(plugin);
@@ -382,6 +397,7 @@ export const createNativeUIActivation = (transport: NativeUITransport) => {
               extensions,
               unavailableExtensions,
               coveredSnapshots: capabilities.coveredSnapshots === true,
+              supportsImageSourceIds: capabilities.supportsImageSourceIds === true,
               nativeScroll: capabilities.nativeScroll === true,
             },
             nativeVerticalBars,
@@ -390,13 +406,20 @@ export const createNativeUIActivation = (transport: NativeUITransport) => {
           );
           runtime = combine(
             native,
-            webProjection(document, options, () => {
-              const modal = topModal(document);
-              return (
-                !(modal && (modalPreparing(modal) || modalPresentation(modal))) &&
-                (!nativeVerticalBars() || native.getStatus().projected === 0)
-              );
-            }),
+            webProjection(
+              document,
+              options,
+              () => {
+                const modal = topModal(document);
+                return (
+                  !(modal && (modalPreparing(modal) || modalPresentation(modal))) &&
+                  (!nativeVerticalBars() || native.getStatus().projected === 0)
+                );
+              },
+              // The native rail owns the navigation epoch; the Web fallback must
+              // not reacquire ownership until native releases it.
+              () => nativeVerticalBars() && getProjectionState(document).isTransitionActive(),
+            ),
           );
           if (options.ionic?.verticalBars?.popover === true && overlayFactory)
             overlays = await overlayFactory(document, plugin, options, native.retain, nativeVerticalBars, connection);

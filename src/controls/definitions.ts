@@ -53,6 +53,14 @@ export interface NativeUIOptions {
    */
   extensions?: readonly NativeUIExtension[];
   ionic?: IonicProjectionOptions;
+  /** iOS: stop WebView momentum before native control actions. Defaults to true.
+   * Only the current momentum is cancelled; the next user scroll works normally.
+   */
+  stopScrollOnActivate?: boolean;
+  /** iOS 26+: use the experimental private-API Glass capture workaround. Defaults to true.
+   * Process-wide native setting. Disabling execution does not remove private API code from the binary.
+   */
+  experimentalInPlaceFilteringEnabled?: boolean;
   /** Log Web fallback reasons. Defaults to false. */
   debug?: boolean;
 }
@@ -66,6 +74,7 @@ export interface NativeUIRuntimeOptions extends NativeUIOptions {
   nativeState?: { edge?: 'left' | 'right' };
   /** @internal Negotiated native support; absent on older binaries. */
   coveredSnapshots?: boolean;
+  supportsImageSourceIds?: boolean;
   nativeScroll?: boolean;
   unavailableExtensions?: ReadonlyMap<string, string>;
   rail?: { host: HTMLElement; edge: 'left' | 'right' };
@@ -154,6 +163,8 @@ export interface NativeUIItem extends Frame {
   color: string;
   /** Resolved ion-button fill for vertical projection; clear omits the native glass background. */
   buttonFill?: 'clear' | 'solid' | 'outline';
+  /** Prominent glass emphasis for solid Ionic submit buttons or data-native-ui="button-submit". */
+  buttonStyle?: 'prominent';
   backgroundColor?: string;
   borderColor?: string;
   borderWidth?: number;
@@ -237,6 +248,8 @@ export interface NativeUISnapshot {
   /** Prepared Web image currently covering the inactive root surface. */
   coveredSnapshotToken?: string;
   revision: number;
+  /** Retain these Native renderers while their pixels are carried by the foreground Modal's DOM images. */
+  imageSourceIds?: string[];
   transitionDuration?: number;
   /** Prepared native toolbar endpoints, controlled by the page animation clock. */
   toolbarTransition?: { id: number; sourceIds: string[]; destination: NativeUIControl[] };
@@ -245,6 +258,8 @@ export interface NativeUISnapshot {
   verticalBarEdge?: 'left' | 'right';
   /** Visible foreground modal bounds; omitted for the full page. */
   verticalBarFrame?: Frame;
+  /** Foreground Web toolbar center and the device-reserved rail top, in viewport pixels. */
+  verticalBarToolbar?: { centerY: number; minimumTop: number };
   modalAnimation?: import('./shared/modal-animation.js').ModalAnimation;
   /** Web-owned page identities, from root through the active rail destination. */
   verticalBarNavigation?: string[];
@@ -285,12 +300,17 @@ export interface CoveredSnapshot {
 }
 
 export interface NativeUIPlugin {
-  configure(options?: { suppressScrollEdgeEffect?: boolean }): Promise<{
+  configure(options?: {
+    suppressScrollEdgeEffect?: boolean;
+    stopScrollOnActivate?: boolean;
+    experimentalInPlaceFilteringEnabled?: boolean;
+  }): Promise<{
     supported: boolean;
     extensions?: string[];
     modalAnimation?: boolean;
     connectionState?: boolean;
     coveredSnapshots?: boolean;
+    supportsImageSourceIds?: boolean;
     nativeScroll?: boolean;
   }>;
   coveredSnapshot?: WebProjectionTransport['send'];
