@@ -1,3 +1,4 @@
+import { prehiddenClass, prehideRootClass } from '../../dom/prehide.js';
 import { getUnprojectedVisibility } from '../../dom/visibility.js';
 
 import { fadeMarker } from './crossfade.js';
@@ -16,20 +17,9 @@ export const childElements = (element: Element): HTMLElement[] =>
   childNodesOf(element).filter(
     (node) => node.nodeType === 1 && !(node as Element).hasAttribute('data-native-ui-projection-node'),
   ) as HTMLElement[];
-export const prehiddenClass = 'native-ui-prehidden';
-export const prehideRootClass = 'native-ui-prehide';
+export { prehiddenClass, prehideRootClass, prehideOnlyMutation } from '../../dom/prehide.js';
 export const rejectedClass = 'native-ui-rejected';
 export const verticalBarsBackWebClass = 'ios-theme-vertical-bars-back-web-owned';
-const prehideClasses = new Set([prehiddenClass, prehideRootClass]);
-export const prehideOnlyMutation = (record: MutationRecord): boolean => {
-  if (record.attributeName !== 'class' || record.oldValue === null) return false;
-  const withoutPrehide = (value: string) =>
-    value
-      .split(/\s+/)
-      .filter((name) => name && !prehideClasses.has(name))
-      .join(' ');
-  return withoutPrehide(record.oldValue) === withoutPrehide((record.target as Element).getAttribute('class') ?? '');
-};
 
 export const withoutPrehide = <T>(element: HTMLElement, read: () => T): T => {
   const changed: HTMLElement[] = [];

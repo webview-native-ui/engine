@@ -13,7 +13,7 @@ import { attachSnapshotClip } from './visible-area.js';
 import { createSnapshotStyles, imageMarker } from './styles.js';
 import { sourcesForCapture } from './capture-parts.js';
 import { getProjectionPause } from './pause.js';
-import { observeBackground } from './background.js';
+import { observeBackground, observeNativeUIBackground } from './background.js';
 
 export interface WebProjectionOptions {
   /** Existing plugin notifications, scoped to this presentation surface. */
@@ -186,6 +186,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   const capturesInFlight = new Set<string>();
   let preinteraction = false;
   let notifiedChange = false;
+  const watchBackground = scope.namespace === 'native-ui' ? observeNativeUIBackground : observeBackground;
   let stopBackground: (() => void) | undefined;
   let prepareDuringInteraction = false;
   let captureSerial = 0;
@@ -522,7 +523,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
           prepareDuringInteraction = armDuringInput === true;
           if (!preinteraction) {
             preinteraction = true;
-            if (listening && !stopped) stopBackground = observeBackground(doc, changed);
+            if (listening && !stopped) stopBackground = watchBackground(doc, changed);
             schedule();
           }
           return;
@@ -542,7 +543,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   );
   // A transport can announce its policy synchronously during registration.
   listening = true;
-  if (preinteraction) stopBackground = observeBackground(doc, changed);
+  if (preinteraction) stopBackground = watchBackground(doc, changed);
 
   const preparedTargets = new Set<HTMLElement>();
   const clearTarget = (target: HTMLElement) => styling.clearTarget(target, preparedTargets.delete(target));
