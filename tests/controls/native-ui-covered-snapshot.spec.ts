@@ -27,7 +27,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 const drain = () => vi.advanceTimersByTimeAsync(100);
-const fixture = async (modal?: HTMLIonModalElement) => {
+const fixture = async (modal?: HTMLIonModalElement, stopScrollBeforeCapture = false) => {
   const button = document.createElement('ion-button');
   (modal ?? document.body).append(button);
   const candidate = createCandidate(button, 'button', () => 'button');
@@ -50,6 +50,7 @@ const fixture = async (modal?: HTMLIonModalElement) => {
     return { remove: async () => {} };
   };
   const callbacks = {
+    stopScrollBeforeCapture,
     wake: vi.fn(),
     blocked: vi.fn(() => false),
     modal,
@@ -76,7 +77,7 @@ test('missing image keeps Web projection without waiting or capturing', async ()
   const f = await fixture();
   f.manager.begin();
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.bridge).not.toHaveBeenCalled();
 });
 test('pins the pre-touch image across disabled updates and restores ownership on dismissal', async () => {
@@ -93,13 +94,13 @@ test('pins the pre-touch image across disabled updates and restores ownership on
   await started;
   expect(f.bridge.mock.calls.filter(([args]) => args.action === 'prepare')).toHaveLength(1);
   expect(f.manager.token).toBe('image-1');
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
   f.manager.begin();
   f.manager.end();
   await vi.advanceTimersByTimeAsync(40);
   f.manager.updated(undefined, ['button'], 3);
   await drain();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'restored', token: 'image-1' });
 });
 test('keeps the Native return copy through the Web image removal paint', async () => {
@@ -148,7 +149,7 @@ test('late capture cannot replace the missing pre-touch image', async () => {
   await vi.advanceTimersByTimeAsync(0);
   f.manager.begin();
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'release', token: 'image-1' });
 });
 test('newer revision during capture is prepared after the old capture settles', async () => {
@@ -189,7 +190,7 @@ test('destroy during capture releases a late file without adopting it', async ()
   await drain();
   f.manager.begin();
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'release', token: 'image-1' });
 });
 
@@ -201,7 +202,7 @@ test('incomplete image coverage keeps Web projection and releases the capture', 
   await drain();
   f.manager.begin();
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'release', token: 'image-1' });
 });
 
@@ -222,7 +223,7 @@ test.each([undefined, 'vertical-bars'] as const)('tab bars prepare and present p
   expect(target.hasAttribute('data-native-ui-snapshot')).toBe(true);
   f.manager.begin();
   await drain();
-  expect(projectionState.owns(tabs)).toBe(true);
+  expect(projectionState.imageOwns(tabs)).toBe(true);
   expect(target.hasAttribute('data-native-ui-snapshot-visible')).toBe(true);
 });
 
@@ -300,7 +301,7 @@ test('a stalled native restoration releases the image and Web ownership promptly
   f.manager.end();
   await vi.advanceTimersByTimeAsync(251);
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   f.manager.consider(2, [f.candidate]);
   await drain();
   f.manager.begin();
@@ -332,7 +333,7 @@ test('handoff uses the prepared capture without waiting for the native reply', a
   await drain();
   f.bridge.mockImplementation(async (args) => (args.action === 'cover' ? new Promise(() => {}) : { shown: true }));
   f.manager.begin();
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'cover', token: 'image-1' });
   expect(f.manager.handoffPending).toBe(true);
   expect(f.button.hasAttribute('data-native-ui-snapshot-visible')).toBe(false);
@@ -360,7 +361,7 @@ test('invalidating a prepared or active image clears ownership and cancels the p
   expect(f.manager.handoffPending).toBe(false);
   expect(f.bridge.mock.calls.filter(([args]) => args.action === 'painted')).toHaveLength(0);
   expect(f.bridge).toHaveBeenCalledWith({ action: 'release', token: 'image-2' });
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
 });
 
 test('preparing an image leaves source styles intact until the handoff', async () => {
@@ -391,7 +392,7 @@ test.each(['declined', 'rejected'] as const)('a %s native cover releases ownersh
   f.manager.begin();
   await drain();
   expect(f.manager.token).toBeUndefined();
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.manager.handoffPending).toBe(false);
   expect(f.button.hasAttribute('data-native-ui-snapshot')).toBe(false);
   expect(f.callbacks.wake).toHaveBeenCalled();
@@ -423,12 +424,12 @@ test('moving modal keeps the background cache and resumes only after its own con
       parts: [expect.objectContaining({ ids: ['button'], x: 1, y: 2, width: 50, height: 40 })],
     }),
   );
-  expect(projectionState.owns(background.button)).toBe(true);
+  expect(projectionState.imageOwns(background.button)).toBe(true);
   clone.getBoundingClientRect = () => DOMRect.fromRect({ x: 394, y: 339, width: 48, height: 48 });
   foreground.bridge.mockImplementation(async (args) => (args.action === 'restore' ? new Promise(() => {}) : { shown: true }));
   foreground.manager.end();
-  expect(projectionState.owns(foreground.button)).toBe(false);
-  expect(projectionState.owns(background.button)).toBe(true);
+  expect(projectionState.imageOwns(foreground.button)).toBe(false);
+  expect(projectionState.imageOwns(background.button)).toBe(true);
   expect(foreground.bridge).toHaveBeenCalledWith(
     expect.objectContaining({ action: 'restore', token: 'image-1', parts: [expect.objectContaining({ ids: ['button'] })] }),
   );
@@ -438,7 +439,7 @@ test('moving modal keeps the background cache and resumes only after its own con
   foreground.manager.updated(background.manager.token, ['button'], 3);
   expect(clone.hasAttribute('data-native-ui-snapshot-visible')).toBe(false);
   expect(projectionState.preparedOwners.includes(background.button)).toBe(true);
-  expect(projectionState.owns(background.button)).toBe(true);
+  expect(projectionState.imageOwns(background.button)).toBe(true);
   await foreground.manager.destroy();
   expect(foreground.bridge.mock.calls.some(([args]) => args.action === 'reset')).toBe(false);
 });
@@ -471,7 +472,7 @@ test.each(['segment', 'floating-action-button'] as const)('%s reuses the prepare
   expect(f.bridge).toHaveBeenCalledWith(expect.objectContaining({ action: 'prepare', ids: ['button'] }));
   f.manager.begin();
   await vi.advanceTimersByTimeAsync(0);
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
   expect(f.button.hasAttribute('data-native-ui-snapshot-visible')).toBe(true);
 });
 
@@ -483,7 +484,7 @@ test('an overlay retirement cannot invalidate the prepared pre-overlay layout', 
   f.manager.consider(2, []);
   f.manager.begin();
   expect(f.bridge).toHaveBeenCalledWith({ action: 'cover', token: 'image-1' });
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
 });
 
 test.each(['button', 'button-group', 'back-button', 'menu-button', 'tab-bar', 'segment', 'floating-action-button', 'extension'] as const)(
@@ -548,7 +549,7 @@ test('a departing modal image cannot restore onto the newly exposed modal', asyn
   parent.append(f.button);
   f.manager.end();
   expect(f.bridge.mock.calls.some(([args]) => args.action === 'restore')).toBe(false);
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   expect(f.manager.token).toBeUndefined();
 });
 
@@ -597,12 +598,12 @@ test('card images follow the existing fallback proxy without moving source contr
   expect(proxy.parentElement).toBe(page);
   expect(f.button.parentElement).toBe(originalParent);
   expect(proxy.querySelector('[data-native-ui-projection-node]')).not.toBeNull();
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
   expect(f.bridge.mock.calls.filter(([args]) => args.action === 'prepare')).toHaveLength(1);
   f.manager.end();
   f.manager.updated(undefined, ['button'], 2);
   expect(proxy.parentElement).toBe(document.body);
-  expect(projectionState.owns(f.button)).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
   f.manager.begin(page);
   expect(page.querySelector('ion-button')).toBe(proxy);
   expect(page.querySelectorAll('ion-button')).toHaveLength(1);
@@ -632,7 +633,7 @@ test.each(['cover-false', 'cover-error', 'painted-error'])('ignores a previous p
   else fail(new Error('Delayed previous presentation failure'));
   await vi.advanceTimersByTimeAsync(0);
   expect(f.manager.token).toBe('image-1');
-  expect(projectionState.owns(f.button)).toBe(true);
+  expect(projectionState.imageOwns(f.button)).toBe(true);
   expect(f.button.hasAttribute('data-native-ui-snapshot-visible')).toBe(true);
 });
 
@@ -1092,4 +1093,78 @@ test('the first pinned capture cannot adopt a source replaced while still connec
   f.manager.begin();
   expect(f.manager.token).toBeUndefined();
   expect(f.bridge).toHaveBeenCalledWith({ action: 'release', token: 'image-1' });
+});
+
+test.each([false, true])('only Modal rail preparation requests renderer-only capture: modal=%s', async (insideModal) => {
+  const modal = insideModal ? document.createElement('ion-modal') : undefined;
+  if (modal) document.body.append(modal);
+  const f = await fixture(modal);
+  f.manager.consider(1, [f.candidate]);
+  await drain();
+  const requests = f.bridge.mock.calls.map(([request]) => request).filter((request) => request.action === 'prepare');
+  expect(requests).toHaveLength(1);
+  if (modal) expect(requests[0]).toMatchObject({ captureMode: 'view', imageSurface: 'web' });
+  else {
+    expect(requests[0]).not.toHaveProperty('captureMode');
+    expect(requests[0]).not.toHaveProperty('imageSurface');
+    expect(f.manager.webSurface).toBe(false);
+  }
+});
+
+test('ordinary Modal controls do not enter the rail image handoff', async () => {
+  const modal = document.createElement('ion-modal');
+  document.body.append(modal);
+  const f = await fixture(modal);
+  delete f.candidate.control.placement;
+  f.manager.consider(1, [f.candidate]);
+  await drain();
+  f.manager.begin();
+  await drain();
+  expect(f.bridge.mock.calls.some(([request]) => request.action === 'prepare')).toBe(false);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
+  expect(projectionState.imageVisible(f.button)).toBe(false);
+  expect(document.querySelector('[data-native-ui-projection-node]')).toBeNull();
+});
+
+test('card images follow the existing fallback proxy without moving source controls', async () => {
+  const f = await fixture();
+  const page = document.createElement('main');
+  document.body.append(page);
+  const proxy = document.createElement('ion-button');
+  proxy.className = 'ion-cloned-element';
+  document.body.append(proxy);
+  proxy.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: proxy.parentElement === page ? 8 : 0, y: proxy.parentElement === page ? 20 : 0, width: 50, height: 40 });
+  projectionState.setTarget(f.button, proxy);
+  f.candidate.control.placement = 'vertical-bars';
+  f.manager.consider(1, [f.candidate]);
+  await drain();
+  const originalParent = f.button.parentElement;
+  f.manager.begin(page);
+  expect(proxy.parentElement).toBe(page);
+  expect(f.button.parentElement).toBe(originalParent);
+  expect(proxy.querySelector('[data-native-ui-projection-node]')).not.toBeNull();
+  expect(projectionState.imageOwns(f.button)).toBe(true);
+  expect(f.bridge.mock.calls.filter(([args]) => args.action === 'prepare')).toHaveLength(1);
+  f.manager.end();
+  f.manager.updated(undefined, ['button'], 2);
+  expect(proxy.parentElement).toBe(document.body);
+  expect(projectionState.imageOwns(f.button)).toBe(false);
+  f.manager.begin(page);
+  expect(page.querySelector('ion-button')).toBe(proxy);
+  expect(page.querySelectorAll('ion-button')).toHaveLength(1);
+  f.manager.invalidate();
+  expect(proxy.parentElement).toBe(document.body);
+});
+
+test.each([false, true])('prepare forwards the configured capture ordering policy: %s', async (stop) => {
+  const f = await fixture(undefined, stop);
+  f.manager.consider(1, [f.candidate]);
+  await drain();
+  expect(f.bridge).toHaveBeenCalledWith(expect.objectContaining({ action: 'prepare', stopScrollBeforeCapture: stop }));
+  f.manager.begin();
+  await drain();
+  for (const [request] of f.bridge.mock.calls) {
+    if (request.action !== 'prepare') expect(request).not.toHaveProperty('stopScrollBeforeCapture');
+  }
 });

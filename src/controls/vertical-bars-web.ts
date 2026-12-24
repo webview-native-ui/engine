@@ -4,14 +4,20 @@ import { enableSupportIonicOverlays } from '../ionic.js';
 import { getProjectionState } from './shared/covered-source.js';
 import { controlSelected } from './shared/control-options.js';
 import { createCrossfade, fadeMarker } from './shared/crossfade.js';
-import { alignVerticalBarClone, verticalBarFrame } from './shared/vertical-bars-geometry.js';
+import { tabWidthMeasuring } from './shared/tab-bar-width.js';
+import {
+  alignVerticalBarClone,
+  verticalBarFrame,
+  placeModalRailTarget,
+  removeEmptyModalRailSlot,
+} from './shared/vertical-bars-geometry.js';
 import { createVerticalBarsWebSearch, searchProjectionClass } from './vertical-bars-web-search.js';
-import { inVerticalBarsSurface, topModal, movingModal, modalPreparing, modalPresentation } from './shared/modal.js';
+import { inVerticalBarsSurface, topModal, modalPreparing, modalPresentation } from './shared/modal.js';
 import type { NativeUIRuntimeHandle, NativeUIOptions, NativeUIStatus } from './definitions.js';
 import { VERTICAL_BARS_TRANSITION_CANCELED } from '../integration/index.js';
 import {
   activateProjectedElement,
-  createVerticalBarsPageState,
+  createPageProjectionState,
   verticalBarsActionCandidate,
   verticalBarsBackCandidate,
   verticalBarsEnteringPage,
@@ -61,6 +67,7 @@ export const createVerticalBarsWebProjection = (
   doc: Document,
   options: NativeUIOptions,
   enabled: () => boolean = () => true,
+  suppressed: () => boolean = () => false,
 ): NativeUIRuntimeHandle => {
   const projectionState = getProjectionState(doc);
   const { isProjectionMutation, sourcesChangedEvent, targetsChangedEvent } = projectionState;
@@ -76,7 +83,7 @@ export const createVerticalBarsWebProjection = (
   let frame = 0;
   let updates = 0;
   let observingVerticalBars = false;
-  const verticalBarsPages = createVerticalBarsPageState();
+  const pageProjection = createPageProjectionState();
   let sourceObserver: MutationObserver | undefined;
   let waiters: (() => void)[] = [];
   const listeners = new AbortController();
@@ -84,7 +91,7 @@ export const createVerticalBarsWebProjection = (
   const surfaceOf = (element: Element) => element.closest<HTMLElement>('ion-modal') ?? verticalBarsRoot()!;
   const hasNativeSources = () =>
     projectionState.snapshotsEnabled && !!doc.querySelector('[data-native-ui-vertical-bars], [data-native-ui-vertical-bars-member]');
-  const isPrepared = (element: Element) => {
+  const needsImageTarget = (element: Element) => {
     const modal = element.closest('ion-modal');
     // Preparing hidden proxy DOM inside an animating Ionic sheet can rewind its
     // compositor animation. Native owns entry; prepare the image target at DidPresent.
@@ -96,12 +103,10 @@ export const createVerticalBarsWebProjection = (
       [...projectionState.preparedOwners].some((owner) => owner === element || owner.contains(element) || element.contains(owner))
     );
   };
-  // Covered toolbar controls keep a Web visual on their own surface, below the modal.
-  const isCovered = (element: Element) =>
-    (!!movingModal(doc) && element.closest('ion-modal') === movingModal(doc)) ||
-    projectionState.owns(element as HTMLElement) ||
-    projectionState.isVisible(element as HTMLElement) ||
-    isPrepared(element) ||
+  // Native images and covered backgrounds use inert visual targets, not interactive Web fallback.
+  const needsInertTarget = (element: Element) =>
+    projectionState.hasImageHandoff(element as HTMLElement) ||
+    needsImageTarget(element) ||
     (!!topModal(doc) && surfaceOf(element) !== topModal(doc));
   const projectedSources = () =>
     [
@@ -135,7 +140,7 @@ export const createVerticalBarsWebProjection = (
       inVerticalBarsSurface(element) &&
       !isExcluded(element, verticalBarsEnteringPage(element)) &&
       !isNativeUIDisabled(element) &&
-      !verticalBarsPages.isDeparted(element) &&
+      !pageProjection.isDeparted(element) &&
       isRendered(element),
     () => {
       void schedule();
@@ -145,10 +150,10 @@ export const createVerticalBarsWebProjection = (
     !!verticalBarsRoot()?.contains(element) &&
     (!options.root || options.root.contains(element)) &&
     !element.closest('[data-native-ui-placement="element"]') &&
-    (inVerticalBarsSurface(element) || isCovered(element)) &&
+    (inVerticalBarsSurface(element) || needsInertTarget(element)) &&
     verticalBarsActionCandidate(element) &&
     !isExcluded(element, verticalBarsEnteringPage(element)) &&
-    (!verticalBarsPages.isDeparted(element) || projectionState.isVisible(element));
+    (!pageProjection.isDeparted(element) || projectionState.hasImageHandoff(element));
   const isEligibleBack = (element: HTMLIonBackButtonElement) =>
     !!verticalBarsRoot()?.contains(element) &&
     (!options.root || options.root.contains(element)) &&
@@ -156,7 +161,7 @@ export const createVerticalBarsWebProjection = (
     verticalBarsOwned(element) &&
     verticalBarsBackCandidate(element) &&
     !isExcluded(element, verticalBarsEnteringPage(element)) &&
-    (!verticalBarsPages.isDeparted(element) || projectionState.isVisible(element)) &&
+    (!pageProjection.isDeparted(element) || projectionState.hasImageHandoff(element)) &&
     unprojected(projectedSources(), () => isRendered(element));
   const findBack = (surface = topModal(doc) ?? verticalBarsRoot()) => {
     const candidates = Array.from(doc.querySelectorAll<HTMLIonBackButtonElement>(`ion-back-button:not(.${backProjectionClass})`)).filter(
@@ -185,16 +190,23 @@ export const createVerticalBarsWebProjection = (
       const surface = surfaceOf(group);
       highestPages.set(surface, Math.max(highestPages.get(surface) ?? -1, pageOrder(group)));
     }
-    return candidates.filter(({ group }) => (enabled() || isCovered(group)) && pageOrder(group) === highestPages.get(surfaceOf(group)));
+    return candidates.filter(
+      ({ group }) => (enabled() || needsInertTarget(group)) && pageOrder(group) === highestPages.get(surfaceOf(group)),
+    );
   };
   const isCurrentToolbarAction = (source: HTMLElement) =>
     inVerticalBarsSurface(source) && findToolbarGroups().some(({ actions }) => actions.includes(source));
   const nativeOwned = projectionState.nativeOwns;
+  const forgetStoppedTarget = (source: HTMLElement, target: HTMLElement) => {
+    if (stopped && projectionState.getTarget(source) === target) projectionState.deleteTarget(source);
+  };
   const restore = (retire?: (surface: HTMLElement) => void, retained = new Set<BackProjection | ToolbarProjection>()) => {
     search.restore(retire);
+    const surfaces = new Set([...backProjections, ...toolbarProjections].map(({ root }) => root));
     for (const current of backProjections) {
       if (retained.has(current)) continue;
       const { source, projection, root: surface, previousAriaHidden } = current;
+      forgetStoppedTarget(source, projection);
       surface.classList.remove(readyClass);
       if (retire) retire(projection);
       else projection.remove();
@@ -208,11 +220,13 @@ export const createVerticalBarsWebProjection = (
     backProjections = backProjections.filter((current) => retained.has(current));
     for (const current of toolbarProjections) {
       if (retained.has(current)) continue;
-      const { projection, actions, root: surface } = current;
+      const { source: group, projection, actions, root: surface } = current;
+      forgetStoppedTarget(group, projection);
       surface.classList.remove(readyClass);
       if (retire) retire(projection);
       else projection.remove();
-      for (const { source, previousAriaHidden } of actions) {
+      for (const { source, projection: target, previousAriaHidden } of actions) {
+        forgetStoppedTarget(source, target);
         if (!nativeOwned(source)) {
           source.removeAttribute(marker);
           if (previousAriaHidden === null) source.removeAttribute('aria-hidden');
@@ -222,6 +236,7 @@ export const createVerticalBarsWebProjection = (
       }
     }
     toolbarProjections = toolbarProjections.filter((current) => retained.has(current));
+    surfaces.forEach(removeEmptyModalRailSlot);
     sourceObserver?.disconnect();
     sourceObserver = undefined;
     root?.classList.remove(readyClass);
@@ -241,7 +256,11 @@ export const createVerticalBarsWebProjection = (
         target.setAttribute(attribute.name, attribute.value);
     target.classList.remove(prehiddenClass);
     // Establish ownership before insertion/layout: glass can sample even a single Web paint.
-    target.toggleAttribute('data-native-ui-proxy-prepared', isPrepared(original));
+    const group = original.closest<HTMLElement>('ion-buttons');
+    target.toggleAttribute(
+      'data-native-ui-proxy-prepared',
+      needsImageTarget(original) || nativeOwned(original) || !!(group && nativeOwned(group)) || projectionState.hasImageHandoff(original),
+    );
   };
   const syncBack = (target: HTMLIonBackButtonElement, original: HTMLIonBackButtonElement, surface: HTMLElement) => {
     copyAttributes(target, original);
@@ -254,6 +273,8 @@ export const createVerticalBarsWebProjection = (
     target.text = '';
     alignVerticalBarClone(target, original, surface);
   };
+  const actionContents = new WeakMap<HTMLElement, string>();
+  const actionBadges = new WeakMap<HTMLElement, string>();
   const syncAction = (target: HTMLElement, original: HTMLElement) => {
     copyAttributes(target, original);
     target.classList.add('ios-theme-vertical-bars-toolbar-action', 'ion-cloned-element');
@@ -265,9 +286,52 @@ export const createVerticalBarsWebProjection = (
     if ('disabled' in original) (target as HTMLIonButtonElement).disabled = (original as HTMLIonButtonElement).disabled;
     if (original.matches('ion-button')) {
       const icon = original.querySelector<HTMLElement>('ion-icon, svg');
-      const clonedIcon = icon?.cloneNode(true) as HTMLElement | undefined;
-      clonedIcon?.setAttribute('slot', 'icon-only');
-      target.replaceChildren(...(clonedIcon ? [clonedIcon] : [document.createTextNode(original.textContent?.trim() || label || '')]));
+      const badge = original.querySelector<HTMLElement>(':scope > ion-badge');
+      const text =
+        Array.from(original.childNodes)
+          .filter((node) => node !== badge)
+          .map((node) => node.textContent ?? '')
+          .join('')
+          .trim() ||
+        label ||
+        '';
+      // Source hiding belongs to projection ownership, not the badge's own visibility.
+      const badgeStyle = badge
+        ? unprojected(projectedSources(), () =>
+            withoutPrehide(badge, () => {
+              const style = win.getComputedStyle(badge);
+              return {
+                backgroundColor: style.backgroundColor,
+                color: style.color,
+                display: style.display,
+                visibility: style.visibility,
+                opacity: style.opacity,
+                overlay: style.position === 'absolute',
+              };
+            }),
+          )
+        : undefined;
+      const content = icon ? `icon:${icon.outerHTML}` : `text:${text}`;
+      const badgeContent = JSON.stringify([badge?.outerHTML, badgeStyle]);
+      const changedContent = actionContents.get(target) !== content;
+      if (changedContent) {
+        const clonedIcon = icon?.cloneNode(true) as HTMLElement | undefined;
+        clonedIcon?.setAttribute('slot', 'icon-only');
+        target.replaceChildren(...(clonedIcon ? [clonedIcon] : [document.createTextNode(text)]));
+      }
+      if (changedContent || actionBadges.get(target) !== badgeContent) {
+        target.querySelector(':scope > ion-badge')?.remove();
+        const clonedBadge = badge?.cloneNode(true) as HTMLElement | undefined;
+        if (clonedBadge && badgeStyle) {
+          clonedBadge.removeAttribute('id');
+          const { overlay, ...style } = badgeStyle;
+          clonedBadge.toggleAttribute('data-native-ui-badge-overlay', overlay);
+          Object.assign(clonedBadge.style, style);
+          target.append(clonedBadge);
+        }
+        actionBadges.set(target, badgeContent);
+      }
+      actionContents.set(target, content);
     }
   };
   const sameToolbar = (current: ToolbarProjection, { group, actions }: ToolbarSource) =>
@@ -280,22 +344,23 @@ export const createVerticalBarsWebProjection = (
     backs.every((source, index) => source === backProjections[index].source && surfaceOf(source) === backProjections[index].root) &&
     groups.length === toolbarProjections.length &&
     groups.every((group, index) => sameToolbar(toolbarProjections[index], group));
+  // Ionic can retain aria-hidden inherited during hydration; inert alone tracks coverage without that sticky state.
   const syncExisting = () => {
     for (const { source, projection, root: surface } of backProjections) {
       if (!surface.classList.contains(readyClass)) surface.classList.add(readyClass);
-      if (projectionState.isVisible(source)) {
+      if (projectionState.imageVisible(source)) {
         projection.inert = true;
         continue;
       }
       syncBack(projection, source, surface);
-      projection.inert = isCovered(source);
-      if (projection.inert) projection.setAttribute('aria-hidden', 'true');
+      projection.inert = needsInertTarget(source);
+      placeModalRailTarget(projection, surface);
     }
     const offsets = new Map<HTMLElement, number>();
     for (const { projection, source, actions, root: surface } of toolbarProjections) {
       if (!surface.classList.contains(readyClass)) surface.classList.add(readyClass);
       const topOffset = offsets.get(surface) ?? (findBack(surface) ? toolbarControlSize + toolbarControlGap : 0);
-      if (projectionState.isVisible(source) || actions.some((action) => projectionState.isVisible(action.source))) {
+      if (projectionState.imageVisible(source) || actions.some((action) => projectionState.imageVisible(action.source))) {
         projection.inert = true;
         offsets.set(surface, topOffset + toolbarGroupHeight(actions.length) + toolbarControlGap);
         continue;
@@ -305,8 +370,7 @@ export const createVerticalBarsWebProjection = (
       projection.classList.add(toolbarProjectionClass, 'ion-cloned-element');
       projection.style.setProperty('--ios-theme-vertical-bars-toolbar-offset', `${topOffset}px`);
       // Preserve appearance without bypassing the modal's input/focus boundary.
-      projection.inert = isCovered(source);
-      if (projection.inert) projection.setAttribute('aria-hidden', 'true');
+      projection.inert = needsInertTarget(source);
       if (projection.matches('ion-buttons')) actions.forEach(({ source: action, projection: clone }) => syncAction(clone, action));
       const frames = actions.map(({ source }) => verticalBarFrame(source));
       if (frames.every((frame) => !!frame)) {
@@ -330,6 +394,7 @@ export const createVerticalBarsWebProjection = (
           actions.forEach(({ source, projection: clone }) => alignVerticalBarClone(clone, source, projection));
         }
       }
+      placeModalRailTarget(projection, surface);
       offsets.set(surface, topOffset + toolbarGroupHeight(actions.length) + toolbarControlGap);
     }
   };
@@ -443,13 +508,17 @@ export const createVerticalBarsWebProjection = (
         attributeFilter: observingVerticalBars ? undefined : ['class'],
       });
     }
-    if (
-      stopped ||
-      suspended ||
-      options.verticalBars?.enabled === false ||
-      !currentRoot ||
-      (!enabled() && !topModal(doc) && !projectionState.owners.length && !projectionState.preparedOwners.length && !hasNativeSources())
-    )
+    // Forced cleanup (suspend/stop/disable) still applies mid-epoch; normal
+    // ownership release below is what the suppression must hold.
+    if (stopped || suspended || options.verticalBars?.enabled === false || !currentRoot) return restore();
+    if (suppressed()) {
+      // The navigation epoch owns the rail; the Web fallback neither acquires
+      // nor releases ownership mid-epoch, it only keeps existing clones in sync.
+      syncExisting();
+      reveal();
+      return;
+    }
+    if (!enabled() && !topModal(doc) && !projectionState.owners.length && !projectionState.preparedOwners.length && !hasNativeSources())
       return restore();
     const surfaces = new Set(
       Array.from(doc.querySelectorAll<HTMLIonBackButtonElement>(`ion-back-button:not(.${backProjectionClass})`)).map(surfaceOf),
@@ -457,7 +526,7 @@ export const createVerticalBarsWebProjection = (
     const nextBacks = toolbarEnabled
       ? [...surfaces]
           .map((surface) => findBack(surface))
-          .filter((back): back is HTMLIonBackButtonElement => !!back && (enabled() || isCovered(back)))
+          .filter((back): back is HTMLIonBackButtonElement => !!back && (enabled() || needsInertTarget(back)))
       : [];
     const groups = toolbarEnabled ? findToolbarGroups() : [];
     const projectionRoot = topModal(doc) ?? currentRoot;
@@ -496,7 +565,14 @@ export const createVerticalBarsWebProjection = (
   const schedule = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     // Release Web ownership before the native runtime can acknowledge its next frame.
-    if (!enabled() && !topModal(doc) && !projectionState.owners.length && !projectionState.preparedOwners.length && !hasNativeSources())
+    if (
+      !suppressed() &&
+      !enabled() &&
+      !topModal(doc) &&
+      !projectionState.owners.length &&
+      !projectionState.preparedOwners.length &&
+      !hasNativeSources()
+    )
       restore();
     const done = new Promise<void>((resolve) => waiters.push(resolve));
     if (!frame) frame = win.requestAnimationFrame(update);
@@ -528,6 +604,7 @@ export const createVerticalBarsWebProjection = (
             !isProjectionMutation(record) &&
             record.attributeName !== marker &&
             record.attributeName !== toolbarTextMarker &&
+            record.attributeName !== tabWidthMeasuring &&
             !prehideOnlyMutation(record) &&
             !insideProjection(record.target),
         )) ||
@@ -547,8 +624,8 @@ export const createVerticalBarsWebProjection = (
     if (!(page instanceof HTMLElement) || !page.matches('.ion-page')) return;
     if (event.type === VERTICAL_BARS_TRANSITION_CANCELED) {
       const entering = (event as CustomEvent<{ entering?: HTMLElement }>).detail?.entering;
-      verticalBarsPages.cancel(entering, page);
-    } else verticalBarsPages.lifecycle(event);
+      pageProjection.cancel(entering, page);
+    } else pageProjection.lifecycle(event);
     if (verticalBarsRoot()) void schedule();
   };
   for (const name of ['ionViewWillEnter', 'ionViewWillLeave', 'ionViewDidEnter', 'ionViewDidLeave'])
@@ -562,6 +639,8 @@ export const createVerticalBarsWebProjection = (
   });
   listeners.signal.addEventListener('abort', stopOverlays, { once: true });
   win.addEventListener(
+    // Native-initiated acquires stay allowed even mid-epoch: suppression blocks
+    // Web-initiated ownership changes, not the authorized transfer to native.
     'nativeUIVerticalBarsAcquire',
     (event) => {
       const instant = (event as CustomEvent<{ instant: boolean }>).detail?.instant ?? true;
@@ -574,7 +653,7 @@ export const createVerticalBarsWebProjection = (
         else current.source.setAttribute('aria-hidden', current.previousAriaHidden);
         current.previousAriaHidden = undefined;
       }
-      if ([...backProjections, ...toolbarProjections].some(({ source }) => isCovered(source))) {
+      if ([...backProjections, ...toolbarProjections].some(({ source }) => needsInertTarget(source))) {
         // Conceal existing Web surfaces immediately; leave discovery and geometry
         // to the scheduled update so acquisition does not create new controls.
         const retained = [
@@ -613,27 +692,10 @@ export const createVerticalBarsWebProjection = (
     },
     { signal: listeners.signal },
   );
-  win.addEventListener(
-    'resize',
-    () => {
-      void schedule();
-    },
-    { signal: listeners.signal },
-  );
-  win.addEventListener(
-    'nativeUIRefresh',
-    () => {
-      void schedule();
-    },
-    { signal: listeners.signal },
-  );
-  win.addEventListener(
-    sourcesChangedEvent,
-    () => {
-      void schedule();
-    },
-    { signal: listeners.signal },
-  );
+  const refresh = () => void schedule();
+  win.addEventListener('resize', refresh, { signal: listeners.signal });
+  win.addEventListener('nativeUIRefresh', refresh, { signal: listeners.signal });
+  win.addEventListener(sourcesChangedEvent, refresh, { signal: listeners.signal });
   void schedule();
 
   return {
@@ -655,7 +717,7 @@ export const createVerticalBarsWebProjection = (
           if (resumed) return;
           resumed = true;
           suspended = Math.max(0, suspended - 1);
-          if (!suspended) await void schedule();
+          if (!suspended) await schedule();
         },
       };
     },

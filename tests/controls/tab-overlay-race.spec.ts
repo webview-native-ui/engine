@@ -179,7 +179,7 @@ test.each(cases)('$route overlay after $switches tab switches: $stage / $event',
     modal.remove();
     releasePending();
     await settle();
-    expect([...active.querySelectorAll('button')].some((button) => getProjectionState(document).isVisible(button))).toBe(false);
+    expect([...active.querySelectorAll('button')].some((button) => getProjectionState(document).imageVisible(button))).toBe(false);
     expect(snapshots.at(-1)?.controls.length).toBe(2);
     return;
   }
@@ -195,13 +195,13 @@ test.each(cases)('$route overlay after $switches tab switches: $stage / $event',
     event,
     actions: requests.slice(before).map((r) => r.action),
     nativeControls: snapshots.at(-1)?.controls.length,
-    visibleOwners: buttons.map((button) => state.isVisible(button)),
+    visibleOwners: buttons.map((button) => state.imageVisible(button)),
     imageOpacity: [...active.querySelectorAll<HTMLImageElement>('img[data-native-ui-projection-image]')].map((img) => img.style.opacity),
   };
   // A cover request alone is not success: both toolbar sources must own visible
   // fallback images after the transport and decode queues have drained.
   expect(
-    buttons.every((button) => state.isVisible(button)),
+    buttons.every((button) => state.imageVisible(button)),
     JSON.stringify(evidence),
   ).toBe(true);
   expect(evidence.imageOpacity.length, JSON.stringify(evidence)).toBeGreaterThanOrEqual(2);
@@ -215,7 +215,7 @@ test.each(cases)('$route overlay after $switches tab switches: $stage / $event',
   emit(modal, 'ionModalDidDismiss');
   modal.remove();
   await settle();
-  expect(buttons.some((button) => state.isVisible(button))).toBe(false);
+  expect(buttons.some((button) => state.imageVisible(button))).toBe(false);
   expect(snapshots.at(-1)?.controls.length).toBe(2);
 
   // A surviving request must not poison the next presentation or leave native
@@ -226,5 +226,5 @@ test.each(cases)('$route overlay after $switches tab switches: $stage / $event',
   emit(modal, 'ionModalWillPresent');
   emit(modal, 'ionModalDidPresent');
   await settle();
-  expect(buttons.every((button) => state.isVisible(button))).toBe(true);
+  expect(buttons.every((button) => state.imageVisible(button))).toBe(true);
 });

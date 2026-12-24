@@ -17,6 +17,9 @@ export interface Candidate {
 export type Identify = (element: HTMLElement) => string;
 type ItemElement = HTMLElement & { disabled?: boolean; selected?: boolean };
 
+export const isSolidSubmit = (element: HTMLElement, fill: string | null | undefined) =>
+  fill === 'solid' && element.matches('ion-button[type="submit"], ion-button.button-submit');
+
 export const createCandidate = (
   element: HTMLElement,
   kind: NativeUIComponent | NativeUIControlKind,
@@ -74,8 +77,9 @@ export const appendItem = (
   const labelElement = content.querySelector('[part="text"], ion-label') ?? child;
   const native = child.shadowRoot?.querySelector('[part="native"]');
   const labelStyle = getComputedStyle(labelElement);
-  const badge = child.querySelector<HTMLElement>('ion-badge');
-  const badgeStyle = badge && visible(badge) ? getComputedStyle(badge) : undefined;
+  const badge = child.querySelector<HTMLElement>(child.matches('ion-button') ? ':scope > ion-badge' : 'ion-badge');
+  // Rail actions and tabs are placed independently of their Web coordinates.
+  const badgeStyle = badge && visible(badge, isVerticalBarsSource(candidate.element)) ? getComputedStyle(badge) : undefined;
   const sourceFill = (child as HTMLIonButtonElement).fill;
   const projectionOwner = [child, child.closest('ion-buttons')].find((element) =>
     element?.matches('[data-projection="source"], [data-projection="system"], .ios-theme-projection-source, .ios-theme-projection-system'),
@@ -93,6 +97,14 @@ export const appendItem = (
   // Ionic defaults buttons inside ion-buttons to clear, even when the app defaults to solid.
   const defaultFill = child.closest('ion-buttons') ? 'clear' : candidate.buttonDefaultFill;
   const fill = !sourceFill || sourceFill === 'default' ? defaultFill : sourceFill;
+  // Match the theme's solid submit emphasis, including buttons outside a form.
+  const submit = isSolidSubmit(child, fill);
+  const prominent = submit || child.getAttribute('data-native-ui') === 'button-submit';
+  const buttonStyle = getComputedStyle(native ?? child);
+  const palette = child.getAttribute('color') || (child as HTMLIonButtonElement).color;
+  const paletteRGB =
+    systemButton && !prominent && palette ? getComputedStyle(child).getPropertyValue(`--ion-color-${palette}-rgb`).trim() : '';
+  const systemColor = paletteRGB ? `rgb(${paletteRGB})` : 'currentColor';
   const buttonFill =
     !systemButton &&
     isVerticalBarsSource(child) &&
@@ -117,9 +129,10 @@ export const appendItem = (
     selected: !!(child as ItemElement).selected,
     fontSize: parseFloat(labelStyle.fontSize),
     fontWeight: parseInt(labelStyle.fontWeight, 10) || 400,
-    color: systemButton ? 'currentColor' : getComputedStyle(native ?? child).color,
+    color: submit ? buttonStyle.backgroundColor : systemButton && !prominent ? systemColor : buttonStyle.color,
     iconTemplate: systemButton ? true : undefined,
     buttonFill,
+    buttonStyle: prominent ? 'prominent' : undefined,
     backgroundColor: buttonFill === 'solid' ? getComputedStyle(native ?? child).backgroundColor : undefined,
     borderColor: outline?.borderTopColor,
     borderWidth: outline ? parseFloat(outline.borderTopWidth) : undefined,
