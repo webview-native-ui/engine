@@ -16,6 +16,8 @@ import { getProjectionPause } from './pause.js';
 import { observeBackground } from './background.js';
 
 export interface WebProjectionOptions {
+  /** Share background observation across surfaces with renderer-owned proxies. */
+  observeBackground?: typeof observeBackground;
   /** Existing plugin notifications, scoped to this presentation surface. */
   events?: ProjectionEvents;
   /** Debounce before preparing replacement pixels, in milliseconds. Defaults to 50; never delays handoff. */
@@ -186,6 +188,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   const capturesInFlight = new Set<string>();
   let preinteraction = false;
   let notifiedChange = false;
+  const watchBackground = callbacks.observeBackground ?? observeBackground;
   let stopBackground: (() => void) | undefined;
   let prepareDuringInteraction = false;
   let captureSerial = 0;
@@ -522,7 +525,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
           prepareDuringInteraction = armDuringInput === true;
           if (!preinteraction) {
             preinteraction = true;
-            if (listening && !stopped) stopBackground = observeBackground(doc, changed);
+            if (listening && !stopped) stopBackground = watchBackground(doc, changed);
             schedule();
           }
           return;
@@ -542,7 +545,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   );
   // A transport can announce its policy synchronously during registration.
   listening = true;
-  if (preinteraction) stopBackground = observeBackground(doc, changed);
+  if (preinteraction) stopBackground = watchBackground(doc, changed);
 
   const preparedTargets = new Set<HTMLElement>();
   const clearTarget = (target: HTMLElement) => styling.clearTarget(target, preparedTargets.delete(target));

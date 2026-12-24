@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createCoveredSnapshots } from '../../src/controls/shared/covered-snapshot';
 import type { WebProjectionInteraction } from '../../src/types';
 import type { NativeUIPlugin } from '../../src/controls/definitions';
+import { createVerticalBarsWebProjection } from '../../src/controls/vertical-bars-web';
+import { setVerticalBarsPlacement, prehiddenClass } from '../../src/controls/shared/dom';
 import { createCandidate } from '../../src/controls/shared/candidate';
 let managers: Awaited<ReturnType<typeof createCoveredSnapshots>>[];
 beforeEach(() => {
@@ -832,6 +834,35 @@ test('background DOM changes rearm capture while projection mutations do not loo
   document.body.style.backgroundColor = 'blue';
   await drain();
   expect(f.bridge.mock.calls.filter(([args]) => args.action === 'prepare')).toHaveLength(before + 1);
+});
+
+test('syncing a prehidden Vertical Bars action after capture stays idle until the page changes', async () => {
+  document.body.innerHTML = `<ion-app class="ios-theme-vertical-bars"><main class="ion-page">
+    <ion-header><ion-toolbar><ion-buttons><ion-button class="ios"><ion-icon slot="icon-only"></ion-icon></ion-button></ion-buttons></ion-toolbar></ion-header>
+  </main></ion-app>`;
+  const action = document.querySelector('ion-button')!;
+  action.classList.add(prehiddenClass);
+  for (const element of [document.querySelector('ion-buttons')!, action]) {
+    element.getBoundingClientRect = () => DOMRect.fromRect({ width: 44, height: 44 });
+    setVerticalBarsPlacement(element, true);
+  }
+  const rail = createVerticalBarsWebProjection(document, {});
+  try {
+    await drain();
+    expect(document.querySelector('.ion-cloned-element')).not.toBeNull();
+    const f = await fixture();
+    const prepares = () => f.bridge.mock.calls.filter(([args]) => args.action === 'prepare');
+    f.manager.consider(1, [f.candidate]);
+    await vi.advanceTimersByTimeAsync(1);
+    f.interaction({ active: false, capturePolicy: 'preinteraction' });
+    await drain();
+    expect(prepares()).toHaveLength(1);
+    action.classList.add('native-ui-custom');
+    await drain();
+    expect(prepares()).toHaveLength(2);
+  } finally {
+    await rail.destroy();
+  }
 });
 
 test('another surface contact cannot steal this surface capture ownership', async () => {

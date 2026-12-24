@@ -28,7 +28,7 @@ export const prehideOnlyMutation = (record: MutationRecord): boolean => {
       .split(/\s+/)
       .filter((name) => name && !prehideClasses.has(name))
       .join(' ');
-  return withoutPrehide(record.oldValue) === withoutPrehide((record.target as Element).getAttribute('class') ?? '');
+  return withoutPrehide(record.oldValue) === withoutPrehide(Element.prototype.getAttribute.call(record.target, 'class') ?? '');
 };
 
 export const withoutPrehide = <T>(element: HTMLElement, read: () => T): T => {

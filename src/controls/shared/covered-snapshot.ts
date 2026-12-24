@@ -1,6 +1,12 @@
+import { createBackgroundObserver } from '../../projection/background.js';
+import { prehideOnlyMutation } from './dom.js';
 import { createWebProjectionSurface } from '../../projection/surface.js';
 import type { NativeUIPlugin } from '../definitions.js';
 import { getProjectionState } from './covered-source.js';
+
+const proxySelector = '.ion-cloned-element, [data-native-ui-proxy]';
+// A completed capture resyncs rail proxies and temporarily unhides sources for measurement.
+const observeBackground = createBackgroundObserver(proxySelector, prehideOnlyMutation);
 
 /** Ionic supplies source ownership and proxy placement; Engine owns image handoff. */
 export const createCoveredSnapshots = async (
@@ -25,7 +31,8 @@ export const createCoveredSnapshots = async (
           ? proxy
           : source;
       },
-      canRelocate: (target) => target.matches('.ion-cloned-element, [data-native-ui-proxy]'),
+      canRelocate: (target) => target.matches(proxySelector),
+      observeBackground,
       wake,
       blocked,
       revision,
