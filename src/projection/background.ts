@@ -1,3 +1,5 @@
+import { prehideOnlyMutation } from '../dom/prehide.js';
+
 type Listener = (scrollOwner?: EventTarget) => void;
 
 const projectionSelector = '[data-native-ui-projection-node], style[data-native-ui-snapshot], style[data-native-ui-snapshot-base]';
@@ -52,7 +54,7 @@ function watch(doc: Document, selector: string, ignoreMutation?: (record: Mutati
 }
 
 // Share one watcher per document across surfaces with the same renderer policy.
-export const createBackgroundObserver = (proxySelector?: string, ignoreMutation?: (record: MutationRecord) => boolean) => {
+const createBackgroundObserver = (proxySelector?: string, ignoreMutation?: (record: MutationRecord) => boolean) => {
   const backgrounds = new WeakMap<Document, ReturnType<typeof watch>>();
   const selector = proxySelector ? `${projectionSelector}, ${proxySelector}` : projectionSelector;
   return (doc: Document, listener: Listener) => {
@@ -67,3 +69,5 @@ export const createBackgroundObserver = (proxySelector?: string, ignoreMutation?
   };
 };
 export const observeBackground = createBackgroundObserver();
+// Capacitor 9.0.1 owns its controls adapter and calls the surface API directly.
+export const observeNativeUIBackground = createBackgroundObserver('.ion-cloned-element, [data-native-ui-proxy]', prehideOnlyMutation);

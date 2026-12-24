@@ -865,6 +865,42 @@ test('syncing a prehidden Vertical Bars action after capture stays idle until th
   }
 });
 
+test('direct native-ui surfaces used by Capacitor ignore proxy and prehide writes without hiding changes from other namespaces', async () => {
+  const proxy = document.createElement('div');
+  proxy.setAttribute('data-native-ui-proxy', 'button');
+  const button = document.createElement('button');
+  button.className = 'ios';
+  document.body.append(proxy, button);
+  const changes = async (namespace: string) => {
+    const send = vi.fn(async () => ({}));
+    const manager = await createWebProjectionSurface(
+      {
+        send,
+        listen: async (listener) => {
+          listener({ active: false, capturePolicy: 'preinteraction' });
+          return { remove() {} };
+        },
+      },
+      { namespace, target: ({ element }) => element, wake: vi.fn(), blocked: () => true },
+    );
+    managers.push(manager);
+    manager.consider(1, [createCandidate(button, 'button', () => 'button')]);
+    await drain();
+    return send.mockClear();
+  };
+  const native = await changes('native-ui');
+  const standalone = await changes('standalone');
+  proxy.textContent = 'updated';
+  button.classList.add(prehiddenClass);
+  await drain();
+  expect(native).not.toHaveBeenCalled();
+  expect(standalone).toHaveBeenCalledWith(expect.objectContaining({ action: 'change' }));
+  button.classList.remove(prehiddenClass);
+  button.classList.add('active');
+  await drain();
+  expect(native).toHaveBeenCalledWith(expect.objectContaining({ action: 'change' }));
+});
+
 test('another surface contact cannot steal this surface capture ownership', async () => {
   const f = await fixture();
   f.manager.consider(1, [f.candidate]);

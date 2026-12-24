@@ -13,11 +13,9 @@ import { attachSnapshotClip } from './visible-area.js';
 import { createSnapshotStyles, imageMarker } from './styles.js';
 import { sourcesForCapture } from './capture-parts.js';
 import { getProjectionPause } from './pause.js';
-import { observeBackground } from './background.js';
+import { observeBackground, observeNativeUIBackground } from './background.js';
 
 export interface WebProjectionOptions {
-  /** Share background observation across surfaces with renderer-owned proxies. */
-  observeBackground?: typeof observeBackground;
   /** Existing plugin notifications, scoped to this presentation surface. */
   events?: ProjectionEvents;
   /** Debounce before preparing replacement pixels, in milliseconds. Defaults to 50; never delays handoff. */
@@ -188,7 +186,7 @@ const createProjectionEngine = async (scope: WebProjectionScope, transport: WebP
   const capturesInFlight = new Set<string>();
   let preinteraction = false;
   let notifiedChange = false;
-  const watchBackground = callbacks.observeBackground ?? observeBackground;
+  const watchBackground = scope.namespace === 'native-ui' ? observeNativeUIBackground : observeBackground;
   let stopBackground: (() => void) | undefined;
   let prepareDuringInteraction = false;
   let captureSerial = 0;
