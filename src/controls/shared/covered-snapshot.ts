@@ -12,7 +12,7 @@ export const createCoveredSnapshots = async (
   callbacks: {
     wake: () => void;
     blocked: () => boolean;
-    modal?: HTMLIonModalElement;
+    modal?: HTMLElement;
     revision?: () => number;
     stopScrollBeforeCapture?: boolean;
   },

@@ -48,6 +48,21 @@ try {
     for (const name of readdirSync(base))
       assert.deepEqual(readFileSync(join(directory, 'package', base, name)), readFileSync(join(base, name)));
   // Import the extracted archive without installing Capacitor, Ionic, or other dependencies.
+  // The standard controls entry must type-check without Ionic's global element declarations.
+  execFileSync(
+    process.execPath,
+    [
+      join(process.cwd(), 'node_modules/typescript/bin/tsc'),
+      '--strict',
+      '--noEmit',
+      '--module',
+      'nodenext',
+      '--target',
+      'es2022',
+      'package/dist/controls/index.d.ts',
+    ],
+    { cwd: directory, stdio: 'inherit' },
+  );
   const controls = await import(pathToFileURL(join(directory, 'package/dist/controls/index.js')));
   const integration = await import(pathToFileURL(join(directory, 'package/dist/integration/index.js')));
   assert.equal(typeof controls.createNativeUI, 'function');
